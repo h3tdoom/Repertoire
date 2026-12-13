@@ -1187,7 +1187,7 @@ b|Albin Countergambit|47–50|d4 d5 c4 e5`.split('\n').map(l=>{const[s,n,w,m]=l.
 O.splice(0,O.length,...LIST);
 const play=(ms)=>{const g=new Chess();ms.forEach(m=>g.move(m,{sloppy:true}));return g};
 openings=root=>{root.innerHTML='<h2>Openings</h2><div class="cols"><div><h3>White</h3></div><div><h3>Black</h3></div></div>';
- O.forEach(o=>{const b=document.createElement('button');b.className='oc';b.innerHTML=`<div class="mini"><div></div></div><b>${o.n}</b><span class="w">${o.w?`Win rate ${o.w}%`:''}${o.v.length>1?` · ${o.v.length} variations`:''}</span>`;root.querySelector('.cols').children[o.t==='W'?0:1].appendChild(b);draw(b.firstChild.firstChild,play(o.v[0].m),{flip:o.t==='B'});b.onclick=()=>learn(o)})};
+ O.forEach(o=>{const b=document.createElement('button');b.className='oc';b.innerHTML=`<div class="mini"><div></div></div><b>${o.n}</b><span class="w">${o.w?`Win rate ${o.w}%`:''}</span>${o.v.length>1?`<span class="vn" aria-label="${o.v.length} variations">${o.v.length}</span>`:''}`;root.querySelector('.cols').children[o.t==='W'?0:1].appendChild(b);draw(b.firstChild.firstChild,play(o.v[0].m),{flip:o.t==='B'});b.onclick=()=>learn(o)})};
 /* lessons */
 const VAR=`Italian Game|Giuoco Piano=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2 Bxd2+ Nbxd2 d5;Giuoco Pianissimo=e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6 c3 d6 O-O O-O Re1 a6 Bb3 Ba7;Evans Gambit=e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O Nge7;Fried Liver Attack=e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3;Classical Variation=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O;Two Knights=e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O Re1 d6 c3
 Vienna Game|Vienna Game=e4 e5 Nc3 Nf6 Bc4 Nc6 d3 Bb4 Nge2 d6 O-O;Vienna Gambit=e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3
@@ -1214,9 +1214,25 @@ Ruy Lopez Defense|Closed=e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O
 +b|Hippo Defense|46–49|e4 g6 d4 Bg7 Nc3 d6 Nf3 e6 Be3 a6 Qd2 b6 Bd3 Bb7 O-O Nd7 Rfe1 Ne7`;
 VAR.split('\n').forEach(l=>{const p=l.split('|');if(l[0]==='+'){const side=p[0][1];O.push({n:p[1],w:p[2]&&'',t:side.toUpperCase(),vs:[],v:[{n:p[1],s:side,m:p[3].split(' ')}]});return}
  const o=O.find(x=>x.n===p[0]),side=o.v[0].s;o.v=p[1].split(';').map(x=>{const[n,m]=x.split('=');return{n,s:side,m:m.split(' ')}})});
+const NAMED={};
+`Caro-Kann Defense|e4 c6 d4 d5|Exchange=exd5 cxd5 c3 Nc6 Nf3 Bg4 Be2 e6 O-O Bd6 Bg5 Qc7 Re1 Nge7|Advance=e5 Bf5 Nf3 e6 Be2 c5 Be3 Nd7 O-O Ne7 c4 dxc4
+French Defense|e4 e6 d4 d5|Exchange=exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O|Advance=e5 c5 c3 Nc6 Nf3 Qb6 a3 c4 Nbd2 Na5
+Queen’s Gambit|d4 d5 c4|Accepted=dxc4 e3 Nf6 Bxc4 e6 Nf3 c5 O-O a6|Declined=e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3
+King’s Gambit|e4 e5 f4|Accepted=exf4 Nf3 g5 h4 g4 Ne5|Declined=Bc5 Nf3 d6 Nc3 Nf6 Bc4
+Danish Gambit|e4 e5 d4 exd4 c3|Accepted=dxc3 Bc4 cxb2 Bxb2 d5 Bxd5 Nf6|Declined=d5 exd5 Qxd5 cxd4 Nc6 Nf3
+Smith-Morra Gambit|e4 c5 d4 cxd4 c3|Accepted=dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O|Declined=Nf6 e5 Nd5 Nf3 Nc6 cxd4 d6
+Budapest Gambit|d4 Nf6 c4 e5|Accepted=dxe5 Ng4 Nf3 Bc5 e3 Nc6|Declined=d5 Bc5 Nc3 d6 e4 O-O
+Albin Countergambit|d4 d5 c4 e5|Accepted=dxe5 d4 Nf3 Nc6 g3 Be6|Declined=e3 exd4 exd4 Nf6 Nc3 Be7
+Blackmar-Diemer Gambit|d4 d5 e4|Accepted=dxe4 Nc3 Nf6 f3 exf3 Nxf3 g6 Bc4 Bg7 O-O O-O|Declined=e6 Nc3 Nf6 Bg5 Be7 e5 Nfd7
+Elephant Gambit|e4 e5 Nf3 d5|Accepted=exd5 Bd6 d4 e4 Ne5 Nf6|Declined=Nxe5 Bd6 d4 dxe4 Bc4 Bxe5
+Latvian Gambit|e4 e5 Nf3 f5|Accepted=exf5 e4 Ne5 Nf6|Declined=Nxe5 Qf6 d4 d6 Nc4 fxe4
+Evans Gambit|e4 e5 Nf3 Nc6 Bc4 Bc5 b4|Accepted=Bxb4 c3 Ba5 d4 exd4 O-O Nge7|Declined=Bb6 a4 a6 Nc3 Nf6
+Vienna Gambit|e4 e5 Nc3 Nf6 f4|Accepted=exf4 e5 Ng8 Nf3 d6 d4|Declined=d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3
+Scotch Gambit|e4 e5 Nf3 Nc6 d4 exd4 Bc4|Accepted=Bc5 c3 dxc3 Nxc3 d6|Declined=Nf6 e5 d5 Bb5 Ne4 Nxd4`.split('\n').forEach(l=>{const[n,core,...ls]=l.split('|'),c=core.split(' ');NAMED[n]={c,ls:ls.map(x=>{const[name,m]=x.split('=');return{name,pre:c,ms:m.split(' ')}})};
+ O.forEach(o=>{if(o.n===n)o.v=[{n,s:o.v[0].s,m:c}];else o.v.forEach(v=>{if(v.n===n)v.m=c})})});
 function learn(o,vi){clear();const my=nav,root=$('main');
- if(vi===undefined&&o.v.length>1){root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back">‹</button><h2>${o.n}</h2></header><p>Choose a variation to learn.</p><div class="vl"></div>`;$('#bk0').onclick=()=>shell('Openings');
-  o.v.forEach((v,j)=>{const b=document.createElement('button');b.innerHTML=`<b>${v.n}</b><small>${v.m.slice(0,6).join(' ')}</small>`;b.onclick=()=>learn(o,j);$('.vl').appendChild(b)});return}
+ if(vi===undefined&&o.v.length>1){root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back to openings">‹</button><div><h2>${o.n}</h2><small>Choose one of ${o.v.length} variations</small></div></header><div class="vl"></div>`;$('#bk0').onclick=()=>shell('Openings');
+  o.v.forEach((v,j)=>{const b=document.createElement('button');b.innerHTML=`<div class="mini"><div></div></div><span class="vt"><b>${v.n}</b><small>${v.m.slice(0,7).map((m,k)=>(k%2?'':k/2+1+'. ')+m).join(' ')}</small><em>Start lesson</em></span><span class="go2" aria-hidden="true">›</span>`;$('.vl').appendChild(b);draw(b.firstChild.firstChild,play(v.m),{flip:v.s==='b'});b.onclick=()=>learn(o,j)});return}
  const V=o.v[vi||0],us=V.s;let base=V.m,w=null,eng;user.last=o.n;save();
  root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back">‹</button><div><h2>${V.n}</h2><small>${o.n}, you play ${us==='w'?'White':'Black'}</small></div></header><div class="seg" id="tabs"></div><div class="chips" id="ls"></div><div class="seg ph" id="ph"></div><div class="coach"><span class="av">♞</span><p id="st" aria-live="polite"></p></div><div id="b"></div><div class="prog"><i id="pr"></i></div><div class="acts"><button id="hn">💡<span>Hint</span></button><button id="rs">↺<span>Restart</span></button><button id="nl" class="go">▶<span>Next</span></button></div>`;
  $('#bk0').onclick=()=>o.v.length>1?learn(o):shell('Openings');
@@ -1249,6 +1265,7 @@ function learn(o,vi){clear();const my=nav,root=$('main');
  async function extend(h,n){const ms=[];for(let k=0;k<n&&!h.game_over();k++){let s;if(h.turn()!==us&&k<n-1){s=(popOf(h,1)||[])[0]?.[0]}if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}if(!s||!h.move(s,{sloppy:true}))break;ms.push(s)}return ms}
  const cache={};
  async function lines(mid){const key=mid?'m':'o';if(cache[key])return cache[key];
+  if(!mid&&NAMED[V.n])return NAMED[V.n].ls;
   const root0=base.slice(),h=play(root0);
   if(mid)root0.push(...await extend(h,10));
   const k=play(root0);if(k.turn()===us)root0.push(...await extend(k,1));
@@ -1258,11 +1275,11 @@ function learn(o,vi){clear();const my=nav,root=$('main');
  let tab=0;
  const show=async t=>{tab=t;[...$('#tabs').children].forEach((b,j)=>b.className=j===t?'on':'');const ls=$('#ls');ls.innerHTML='';timers.forEach(clearTimeout);line=[];end=0;i=0;start=base.slice();g=play(base);last=null;ctl.reset();ctl.paint();
   if(!t){
-   if(base.length<12){st('Stockfish is completing the structure…');try{base=base.concat(await extend(play(base),14-base.length))}catch(e){}if(my!==nav||tab!==t)return}
+   if(base.length<12&&!NAMED[V.n]){st('Stockfish is completing the structure…');try{base=base.concat(await extend(play(base),14-base.length))}catch(e){}if(my!==nav||tab!==t)return}
    run([],base);return}
   st('Stockfish is preparing the lines…');
   try{const L=await lines(t===2);if(my!==nav||tab!==t)return;if(!L.length)return st('No lines found. Try again.');
-   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}</small>vs ${x.ms[0]}`;b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b)});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
+   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}</small>${x.name||'vs '+x.ms[0]}`;b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b)});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
  ['Structure','Opening','Middlegame'].forEach((n,t)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(t);$('#tabs').appendChild(b)});
  $('#hn').onclick=()=>{hint=true;ctl.paint()};$('#rs').onclick=()=>line.length&&phase(ph);
  show(0)}
@@ -1306,7 +1323,9 @@ textarea{width:100%;background:var(--dp);color:var(--ink);border:2px solid var(-
 .acts{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px;max-width:520px}.acts button{font-size:20px;padding:8px}.acts span{display:block;font-size:13px}
 /* stockfish */
 h1.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:28px;margin:0 0 6px}.brand i{font-style:normal;width:42px;height:42px;border-radius:11px;background:var(--acc);color:#14200a;display:grid;place-items:center}
-.vl{display:grid;gap:10px;max-width:520px}.vl button{text-align:left;padding:14px}.vl small{display:block;color:var(--mut);font-weight:400}.seg.ph{grid-template-columns:repeat(4,1fr);margin:0 0 10px}.seg.ph button{font-size:13px}
+.vl{display:grid;gap:14px;max-width:560px;margin-top:16px}.vl button{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;padding:10px;border-radius:18px;background:linear-gradient(105deg,#2f3641,var(--card));box-shadow:0 4px 0 #111318}.vl .mini{border-radius:8px;overflow:hidden}.vt b{display:block;font-size:17px;font-weight:800;line-height:1.2}.vt small{display:block;color:var(--mut);font-weight:400;font-size:12px;margin:5px 0 8px}.vt em{font-style:normal;font-size:12px;background:var(--acc);color:#14200a;border-radius:20px;padding:3px 10px}.go2{font-size:28px;color:var(--acc);padding-right:4px}
+.oc{position:relative;padding-bottom:10px}.oc span.w{display:block;min-height:24px;line-height:24px;padding-right:30px}.vn{position:absolute;right:8px;bottom:10px;width:24px;height:24px;border-radius:50%;background:#b5e48c;color:#14200a;font-size:13px;font-weight:800;display:grid;place-items:center}
+.seg.ph{grid-template-columns:repeat(4,1fr);margin:0 0 10px}.seg.ph button{font-size:13px}
 #lv{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;max-width:520px}#lv button{padding:0;min-height:48px;font-size:17px}#lv button:last-child{grid-column:1/-1}
 #cl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:520px}#cl button{min-height:64px}
 #tm{-webkit-appearance:none;appearance:none;padding:0;border:0;flex:none;cursor:pointer;width:52px;height:30px;border-radius:15px;background:var(--line);position:relative;vertical-align:middle;margin-right:8px}#tm::after{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}#tm:checked{background:var(--acc)}#tm:checked::after{left:25px}

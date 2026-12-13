@@ -269,13 +269,23 @@ async function judge(r,after){
  return{cls,why,bad,best:{san:bm.san,from:bm.from,to:bm.to}}}
 
 /* a game against the engine */
-function match(root,color,elo,onEnd,label,calib,train){
+function match(root,color,elo,onEnd,label,calib,train,bk){
  clear();const g=new Chess(),mine=[];let over=false,last=null,fxDone=false,P;
- root.innerHTML='';const v=el(`<h2>${label}</h2><p id="st"></p><p id="op" class="sm" style="margin:0"></p><div id="b"></div><div id="fb"></div><div class="row"><button id="end"></button><button id="rs">Resign</button></div><p id="note"></p>`);root.appendChild(v);
+ root.innerHTML='';const v=el(`<h2>${label}</h2><p id="st"></p><p id="op" class="sm" style="margin:0"></p><p id="bk" class="sm" style="margin:0"></p><div id="b"></div><div id="fb"></div><div class="row"><button id="end"></button><button id="rs">Resign</button></div><p id="note"></p>`);root.appendChild(v);
  const st=v.querySelector('#st'),end=v.querySelector('#end'),box=v.querySelector('#b'),eng=engine(elo,s=>v.querySelector('#note').textContent=s,calib);
  const info=()=>({flip:color==='b',last,mate:fxDone&&g.in_checkmate()?kingSq(g):null,check:g.in_check()&&!g.in_checkmate()?kingSq(g):null});
  const update=()=>{over=g.game_over();st.textContent=over?(g.in_checkmate()?(g.turn()===color?'Checkmate. Stockfish wins.':'Checkmate. You win!'):'Draw.'):(g.turn()===color?'Your move':'Stockfish is thinking… (you can premove)')+(g.in_check()?' · Check!':'');
   if(onEnd){end.textContent=over?'Continue':`Stop and rate me (after 8 moves: ${mine.length}/8)`;end.disabled=!over&&mine.length<8}else end.textContent='New game'};
+ const cs=x=>x.replace(/[+#]/g,''),sfc=color==='w'?'b':'w',left=bk?bk.sp.base.filter((m,i)=>(i%2===0)===(sfc==='w')).map(cs):[],total=left.length;
+ const bkst=()=>{if(bk)v.querySelector('#bk').textContent=`Stockfish plan: ${bk.o.n}${bk.o.v.length>1?' – '+bk.sp.label:''} (${total-left.length} of ${total} opening moves played${left.length?'':', opening complete, now freestyle'})`};
+ /* Stockfish follows its opening moves in any order it can, but sometimes plays its own move first and finishes the opening later */
+ const pickBook=async()=>{const ok=g.moves({verbose:true}).filter(m=>left.includes(cs(m.san)));if(!ok.length||Math.random()<.2)return null;
+  const r=await An.run(g.fen(),{depth:10,time:400,pv:8});if(r===null)return undefined;if(!r)return null;
+  const top=val(r[0]),good=ok.filter(m=>{const c=r.find(x=>x.uci.slice(0,4)===m.from+m.to);return c&&top-val(c)<=70}).sort((a,b)=>left.indexOf(cs(a.san))-left.indexOf(cs(b.san)));
+  if(!good.length)return null;const m=good[0];left.splice(left.indexOf(cs(m.san)),1);return{from:m.from,to:m.to,promotion:m.promotion||'q'}};
+ const sfMove=()=>{if(!bk||!left.length){bkst();return eng.move(g.fen(),apply)}const t0=Date.now();
+  pickBook().then(m=>{if(!v.isConnected||over||g.turn()===color||m===undefined)return;bkst();
+   if(m)later(()=>{if(!over&&g.turn()!==color)apply(m)},Math.max(0,500-(Date.now()-t0)));else eng.move(g.fen(),apply)})};
  const review=(r,af)=>{const fb=v.querySelector('#fb');fb.innerHTML='<div class="card"><span class="spin"></span>Checking your move…</div>';
   judge(r,af).then(j=>{const f=v.querySelector('#fb');if(!f||!v.isConnected)return;if(!j){f.innerHTML='';return}
    const C={'Best move':'#3a9a5a','Good move':'#6aa84f','Inaccuracy':'#c9a227','Mistake':'#e08a2e','Blunder':'#c0392b'}[j.cls];
@@ -283,12 +293,12 @@ function match(root,color,elo,onEnd,label,calib,train){
    if(j.bad)draw(f.querySelector('#fbb'),new Chess(r.before),{flip:color==='b',last:{from:j.best.from,to:j.best.to}})})};
  const apply=m=>{const f=g.fen(),r=g.move(m);if(!r)return;r.before=f;r.ply=g.history().length;last=r;if(r.color===color)mine.push(r);update();v.querySelector('#op').textContent='Opening: '+opName(detect(g.history()));if(train&&r.color===color)review(r,g.fen());P.paint({anim:m.drag?null:r});
   if(g.in_checkmate()){later(()=>mateFx(box,g,color==='b'),m.drag?200:450);later(()=>{fxDone=true},2000)}
-  else if(!over&&g.turn()!==color)eng.move(g.fen(),apply);
+  else if(!over&&g.turn()!==color)sfMove();
   else if(!over)later(()=>P.run(),120)};
  P=playable(box,g,info,()=>!over&&g.turn()===color,apply,{color,on:()=>!over});
  end.onclick=()=>onEnd?onEnd(mine,over&&g.in_checkmate()?(g.turn()===color?-1:1):0,!over,detect(g.history())):shell();
  const rs=v.querySelector('#rs');if(onEnd)rs.onclick=()=>onEnd(mine,-1,false,detect(g.history()));else rs.remove();
- update();if(g.turn()!==color)eng.move(g.fen(),apply)}
+ update();bkst();if(g.turn()!==color)sfMove()}
 
 /* ---------- openings ---------- */
 /* name, who you play, setup moves (the defining moves of the opening). After the setup every move you play is Stockfish's best;
@@ -478,12 +488,17 @@ const PGN='d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Bd3 Bg4 O-O Nc6 Be3 Nd7 Be2 Bxf3 B
 function menu(root){const g=new Chess();let k=0;root.innerHTML=`<h2>Welcome back, <span id="nm"></span></h2><div id="b"></div><p id="st"></p>`;$('#nm').textContent=user.name;const rb=document.createElement('button');rb.textContent=(user.elo?'Rating about '+user.elo+'. ':'')+'Play rating games';rb.onclick=calibrate;root.appendChild(rb);
  const run=()=>{let m=null;if(k===PGN.length){g.reset();k=0}else m=g.move(PGN[k++],{sloppy:true});draw($('#b'),g,{last:m,anim:m});$('#st').textContent=m?`${Math.ceil(k/2)}${k%2?'.':'…'} ${m.san}${k===PGN.length?'  0-1':''}`:'';later(run,k===PGN.length?3500:1000)};run()}
 let plv=user.plv||5,pcol='w';
-function playPage(root){root.innerHTML='<h2>Play Stockfish</h2><p>Pick a level. 1 is easiest, 12 is strong, Max is full strength (the top Stockfish can be in your browser).</p><div class="row" id="lv"></div><div class="row" id="cl"></div><label class="row" style="align-items:center;cursor:pointer"><input type="checkbox" id="tm" style="width:20px;height:20px;padding:0"> Training mode <span class="sm">(rates every move and explains mistakes)</span></label><div class="row"><button class="go" id="go">Start game</button></div>';
+function playPage(root){root.innerHTML='<h2>Play Stockfish</h2><p>Pick a level. 1 is easiest, 12 is strong, Max is full strength (the top Stockfish can be in your browser).</p><div class="row" id="lv"></div><div class="row" id="cl"></div><div class="row"><label>Stockfish plays: <select id="bo"></select></label><select id="bv" hidden></select></div><p class="sm" id="bn"></p><label class="row" style="align-items:center;cursor:pointer"><input type="checkbox" id="tm" style="width:20px;height:20px;padding:0"> Training mode <span class="sm">(rates every move and explains mistakes)</span></label><div class="row"><button class="go" id="go">Start game</button></div>';
  const mk=(box,items,get,set)=>items.forEach(([v,t])=>{const b=document.createElement('button');b.textContent=t;if(get()===v)b.className='on';b.onclick=()=>{set(v);[...box.children].forEach(x=>x.className='');b.className='on'};box.appendChild(b)});
  mk($('#lv'),[...Array(12)].map((_,i)=>[i+1,''+(i+1)]).concat([[13,'Max']]),()=>plv,v=>{plv=v;user.plv=v;save()});
  mk($('#cl'),[['w','White'],['b','Black'],['r','Random']],()=>pcol,v=>pcol=v);
  $('#tm').checked=!!user.tm;$('#tm').onchange=()=>{user.tm=$('#tm').checked;save()};
- $('#go').onclick=()=>{const tm=$('#tm').checked;match(root,pcol==='r'?(Math.random()<.5?'w':'b'):pcol,plv,null,'You vs Stockfish level '+(plv>12?'Max':plv),false,tm)}}
+ const bo=$('#bo'),bv=$('#bv'),pick=()=>{if(bo.value==='')return null;const o=O[+bo.value],si=o.v.length>1?+bv.value:0;return{o,sp:setups(o)[si]}};
+ bo.innerHTML='<option value="">Freestyle (no set opening)</option>'+O.map((o,i)=>`<option value="${i}">${o.n}</option>`).join('');
+ const note=()=>{const k=pick();bv.hidden=!k||k.o.v.length<2;$('#bn').textContent=k?`Stockfish plays ${k.sp.side==='w'?'White':'Black'} here, so you play ${k.sp.side==='w'?'Black':'White'}. It follows the opening but may play its own move first and finish the opening later.`:''};
+ bo.onchange=()=>{const o=bo.value===''?null:O[+bo.value];bv.innerHTML=o?o.v.map((x,j)=>`<option value="${j}">${x.n}</option>`).join(''):'';note()};bv.onchange=note;
+ $('#go').onclick=()=>{const tm=$('#tm').checked,k=pick();let col=pcol==='r'?(Math.random()<.5?'w':'b'):pcol;if(k)col=k.sp.side==='w'?'b':'w';
+  match(root,col,plv,null,'You vs Stockfish level '+(plv>12?'Max':plv)+(k?' · '+k.o.n:''),false,tm,k)}}
 function shell(page='Menu'){clear();$('#app').innerHTML='<nav><div class="logo"><i>♟&#xFE0E;</i>Repertoire</div></nav><main></main>';
  ['Menu','Openings','Repertoire','Play','Puzzles'].forEach(n=>{const b=document.createElement('button');b.textContent=n;if(n===page)b.className='on';b.onclick=()=>shell(n);$('nav').appendChild(b)});
  const m=$('main');({Menu:menu,Openings:openings,Repertoire:repertoire,Play:playPage,Puzzles:r=>r.innerHTML=''})[page](m)}

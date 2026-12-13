@@ -518,8 +518,8 @@ async function study(o,si=0,k=0,vs=null){
  const g0=new Chess();sp.base.forEach(m=>g0.move(m,{sloppy:true}));draw($('#b'),g0,{flip});
  const fail=()=>{if(my!==nav)return;st('Stockfish could not load, and the best moves need it (it downloads once, then works from cache). Check your connection.<br><small id="why"></small>');$('#why').textContent=report();const b=document.createElement('button');b.textContent='Try again';b.onclick=()=>study(o,si,k,vs);$('#lm').appendChild(b)};
  const prog=(l,t,n,r)=>busy(`Stockfish is building lines… move ${l} of ${t} · ${r} line${r>1?'s':''} so far`);
- let pr=store.get('ln|'+key);if(pr&&(pr.v!==9||!!pr.lt!==!!user.lt||(vs&&pr.bad)))pr=null;
- if(!pr){busy('Stockfish is finding good lines…');try{const r=await build8(sp,{...LV[0],want:X.want},my,prog);if(!r||my!==nav)return;pr={lvl:LV.length,lines:r,root:r.root,v:9,live:!!r.live,lt:!!user.lt}}catch(e){LOG.push(e===0?'engine did not start':'line builder error: '+(e&&e.message||e));return fail()}store.set('ln|'+key,pr)}
+ let pr=store.get('ln|'+key);if(pr&&(pr.v!==10||!!pr.lt!==!!user.lt||(vs&&pr.bad)))pr=null;
+ if(!pr){busy('Stockfish is finding good lines…');try{const r=await build8(sp,{...LV[0],want:X.want},my,prog);if(!r||my!==nav)return;pr={lvl:LV.length,lines:r,root:r.root,v:10,live:!!r.live,lt:!!user.lt}}catch(e){LOG.push(e===0?'engine did not start':'line builder error: '+(e&&e.message||e));return fail()}store.set('ln|'+key,pr)}
  if(pr.bad){st(`Stockfish says this matchup is already close to lost for you (${ev(uc==='w'?pr.root:-pr.root)}; + favours White, − favours Black), so I did not build lines. These two openings don’t fit well together here. Try another opponent opening.`);return}
  if(!pr.lines.length){st('No continuation here.');return}
  if(vs)regVs(o.n,si,vs);
@@ -538,7 +538,7 @@ async function study(o,si=0,k=0,vs=null){
   b.onclick=()=>study(o,si,j,vs);gc.appendChild(b)});
  {const cur=ls.querySelectorAll('button')[k];if(cur)ls.scrollTop=Math.max(0,cur.offsetTop-ls.offsetTop-40)}
  const got=pr.lines.filter((l,j)=>dn()[dk(o,si,j,tag)]).length;
- $('#info').textContent=`${pr.lines.length} lines. Each starts after the opening moves and goes into the middlegame. They cover his most common replies and Stockfish’s best one, and you answer with Stockfish’s choice or your opening plan. On the advantage bar, + means White is better.`+(got?` Mastered: ${got} of ${pr.lines.length}.`:'');
+ $('#info').textContent=`${pr.lines.length} lines. They start after the opening, branch off at different moves and go into the middlegame. They cover his most common replies and Stockfish’s best one, and you answer with Stockfish’s choice or your opening plan. On the advantage bar, + means White is better.`+(got?` Mastered: ${got} of ${pr.lines.length}.`:'');
  const more=document.createElement('button');more.textContent=(pr.lvl||1)>=LV.length?'No more lines to find':'Find more lines';more.disabled=(pr.lvl||1)>=LV.length;more.hidden=true;$('#lm').appendChild(more);
  const extend=async auto=>{const lv=Math.min((pr.lvl||1)+1,LV.length);more.disabled=true;busy('Stockfish is looking for more lines…');
   let r;try{r=await build(sp,{...LV[lv-1],want:X.want},my,prog)}catch(e){return fail()}if(!r||my!==nav)return;
@@ -958,17 +958,24 @@ async function build8(sp,P,my,prog){
  if(g0.turn()===us){const r=await ana(g0.fen(),w.length?6:1,my);if(r===null)return null;if(!r.length)return out;
   const pk=w.length?chooseWant(g0,r,w,P.thr):null,c=pk?pk.c:r[0],m=uciMove(g0,c.uci);if(!m)return out;pre=[m.san];if(pk)w=w.filter(x=>x!==pk.w)}
  if(g0.game_over())return out;
- const fen=g0.fen(),r=await qmax(fen,my,8);if(r===null)return null;if(!r.length)return out;
- const ev0=WN(val(r[0])),S=[];r.forEach(c=>{const t=new Chess(fen),m=uciMove(t,c.uci);if(m)S.push({s:m.san,loss:ev0-WN(val(c))})});
- const bestS=S.length&&cln(S[0].s),PL=await popLive(g0,20),PP=PL.list,pct={};live=live||PL.live;PP.forEach(([x,q])=>pct[cln(x)]=q);
- const top=PP[0]&&cln(PP[0][0]),lossOf=x=>{const f=S.find(y=>cln(y.s)===cln(x));return f?f.loss:null};
- let cho=PP.filter(([x,q])=>{const l=lossOf(x);return q>=3||(l!==null&&l<=8)}).slice(0,8).map(([x])=>({s:x}));
- S.forEach(x=>{if(cho.length<6&&x.loss<=15&&!cho.some(c=>cln(c.s)===cln(x.s)))cho.push({s:x.s})});
- if(!cho.some(c=>cln(c.s)===bestS)&&S.length){if(cho.length>=8)cho.pop();cho.push({s:S[0].s})}
- for(const ch of cho){prog(Math.min(total,++unit),total,0,out.length);
-  const g=new Chess(fen);if(!g.move(ch.s,{sloppy:true}))continue;
-  const rv=g.history({verbose:true}).pop(),m=pre.concat(rv.san),e=await run(g,m,w.slice(),(rv.captured||/[+#]/.test(rv.san))?0:1);if(e===null)return null;
-  out.push({m,e,b:pre.length,pct:pct[cln(ch.s)],mp:cln(ch.s)===top,bm:cln(ch.s)===bestS})}
+ /* walk the main line and branch off at five different opponent moves, so lines differ at different move numbers */
+ const gm=new Chess(g0.fen());let main=pre.slice(),ww=w.slice();
+ for(let d=0;d<5&&!gm.game_over()&&!endg(gm);d++){prog(d+1,5,0,out.length);
+  const fen=gm.fen(),r=await qm(fen,my,5);if(r===null)return null;if(!r.length)break;
+  const ev0=WN(val(r[0])),S=[];r.forEach(c=>{const t=new Chess(fen),m=uciMove(t,c.uci);if(m)S.push({s:m.san,loss:ev0-WN(val(c))})});
+  const PL=await popLive(gm,12);live=live||PL.live;const PP=PL.list,pct={};PP.forEach(([x,q])=>pct[cln(x)]=q);
+  const bestS=cln(S[0].s),top=PP[0]&&cln(PP[0][0]),cho=[],add=x=>{if(x&&!cho.some(c=>cln(c)===cln(x)))cho.push(x)};
+  add(PP[0]&&PP[0][0]);add(S[0].s);PP.forEach(([x,q])=>{if(q>=3)add(x)});S.forEach(x=>{if(x.loss<=15)add(x.s)});
+  const main0=cho[0];
+  /* first point: the main move plus two others; later points: only moves that leave the main line */
+  for(const mv of (d?cho.slice(1,3):cho.slice(0,3))){const g=new Chess(fen);if(!g.move(mv,{sloppy:true}))continue;
+   const rv=g.history({verbose:true}).pop(),m=main.concat(rv.san),e=await run(g,m,ww.slice(),(rv.captured||/[+#]/.test(rv.san))?0:1);if(e===null)return null;
+   out.push({m,e,b:main.length,pct:pct[cln(mv)],mp:cln(mv)===top,bm:cln(mv)===bestS})}
+  /* continue the main line: his move, then your answer */
+  const x=gm.move(main0,{sloppy:true});if(!x)break;main.push(x.san);if(gm.game_over())break;
+  const rr=await qb(gm.fen(),my,ww.length?6:1);if(rr===null)return null;if(!rr.length)break;
+  let c=rr[0];if(ww.length){const pk=chooseWant(gm,rr,ww,P.thr);if(pk){c=pk.c;ww=ww.filter(y=>y!==pk.w)}}
+  const y=uciMove(gm,c.uci);if(!y)break;main.push(y.san)}
  out.root=0;out.live=live;return out}
 
 window.build8=build8;window.popOf=popOf;

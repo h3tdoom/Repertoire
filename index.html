@@ -1187,25 +1187,57 @@ b|Albin Countergambit|47–50|d4 d5 c4 e5`.split('\n').map(l=>{const[s,n,w,m]=l.
 O.splice(0,O.length,...LIST);
 const play=(ms)=>{const g=new Chess();ms.forEach(m=>g.move(m,{sloppy:true}));return g};
 openings=root=>{root.innerHTML='<h2>Openings</h2><div class="cols"><div><h3>White</h3></div><div><h3>Black</h3></div></div>';
- O.forEach(o=>{const b=document.createElement('button');b.className='oc';b.innerHTML=`<div class="mini"><div></div></div><b>${o.n}</b><span class="w">Win rate ${o.w}%</span>`;root.querySelector('.cols').children[o.t==='W'?0:1].appendChild(b);draw(b.firstChild.firstChild,play(o.v[0].m),{flip:o.t==='B'});b.onclick=()=>learn(o)})};
+ O.forEach(o=>{const b=document.createElement('button');b.className='oc';b.innerHTML=`<div class="mini"><div></div></div><b>${o.n}</b><span class="w">${o.w?`Win rate ${o.w}%`:''}${o.v.length>1?` · ${o.v.length} variations`:''}</span>`;root.querySelector('.cols').children[o.t==='W'?0:1].appendChild(b);draw(b.firstChild.firstChild,play(o.v[0].m),{flip:o.t==='B'});b.onclick=()=>learn(o)})};
 /* lessons */
-function learn(o){clear();const my=nav,root=$('main'),us=o.v[0].s,base=o.v[0].m;let w=null,eng;
- user.last=o.n;save();
- root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back to openings">‹</button><div><h2>${o.n}</h2><small>You play ${us==='w'?'White':'Black'}. Win rate ${o.w}%</small></div></header><div class="seg" id="tabs"></div><div class="chips" id="ls"></div><div class="coach"><span class="av">♞</span><p id="st" aria-live="polite"></p></div><div id="b"></div><div class="prog"><i id="pr"></i></div><div class="acts"><button id="hn">💡<span>Hint</span></button><button id="rs">↺<span>Restart</span></button><button id="nl" class="go">▶<span>Next line</span></button></div>`;
- $('#bk0').onclick=()=>shell('Openings');$('#nl').onclick=()=>{if(!tab)return show(1);const n=$('#ls .on')?.nextElementSibling;n?n.click():tab===1?show(2):shell('Openings')};
+const VAR=`Italian Game|Giuoco Piano=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2 Bxd2+ Nbxd2 d5;Giuoco Pianissimo=e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6 c3 d6 O-O O-O Re1 a6 Bb3 Ba7;Evans Gambit=e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O Nge7;Fried Liver Attack=e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3;Classical Variation=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O;Two Knights=e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O Re1 d6 c3
+Vienna Game|Vienna Game=e4 e5 Nc3 Nf6 Bc4 Nc6 d3 Bb4 Nge2 d6 O-O;Vienna Gambit=e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3
+London System|London System=d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O Bd3;Jobava London=d4 d5 Nc3 Nf6 Bf4 e6 e3 Bd6 Nf3 O-O Bd3;Accelerated London=d4 Nf6 Bf4 g6 e3 Bg7 Nf3 O-O Be2 d6 h3
+English Opening|Botvinnik System=c4 e5 Nc3 Nc6 g3 g6 Bg2 Bg7 e4 d6 Nge2 Nge7 O-O O-O d3;Reverse Sicilian=c4 e5 Nc3 Nf6 Nf3 Nc6 g3 d5 cxd5 Nxd5 Bg2 Nb6 O-O Be7;Symmetrical English=c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 Nf3 Nf6 O-O O-O
+Catalan Opening|Open Catalan=d4 Nf6 c4 e6 g3 d5 Bg2 dxc4 Nf3 Be7 O-O O-O Qc2 a6 Qxc4;Closed Catalan=d4 Nf6 c4 e6 g3 d5 Bg2 Be7 Nf3 O-O O-O Nbd7 Qc2 c6 b3
+Ruy Lopez|Closed Ruy Lopez=e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3;Anti-Marshall=e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O a4 b4 d3 d6;Anti-Berlin=e4 e5 Nf3 Nc6 Bb5 Nf6 d3 Bc5 c3 O-O O-O d6 h3
+Alien Gambit|Alien Gambit=e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3;Martian Gambit=e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng5 Bg6 N1f3 h6 Ne6 Qd6 Bd3
+Scotch Game|Scotch Game=e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5 Qe7 Qe2 Nd5 c4;Scotch Gambit=e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 e5 d5 Bb5 Ne4 Nxd4
+Caro-Kann Defense|Exchange=e4 c6 d4 d5 exd5 cxd5 c3 Nc6 Nf3 Bg4 Be2 e6 O-O Bd6 Bg5 Qc7 Re1 Nge7;Advance=e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 Nd7 O-O Ne7 c4 dxc4
+French Defense|Exchange=e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O;Advance=e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 a3 c4 Nbd2 Na5
+Scandinavian Defense|Main Line=e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bc4 Bf5 Bd2 e6;Modern=e4 d5 exd5 Nf6 d4 Nxd5 Nf3 g6 Be2 Bg7 O-O O-O
+Slav Defense|Slav=d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3 e6 Bxc4 Bb4 O-O O-O;Semi-Slav=d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3 Nbd7 Bd3 dxc4 Bxc4 b5 Bd3
+Sicilian Defense|Najdorf=e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6;Dragon=e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6;Accelerated Dragon=e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6 Nc3 Bg7 Be3 Nf6 Bc4 O-O;Hyperaccelerated Dragon=e4 c5 Nf3 g6 d4 cxd4 Nxd4 Bg7 Nc3 Nc6 Be3 Nf6;Closed Sicilian=e4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 d3 d6 f4 e6 Nf3 Nge7;Open Sicilian=e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6
+Ruy Lopez Defense|Closed=e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O;Marshall Attack=e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O c3 d5 exd5 Nxd5 Nxe5 Nxe5 Rxe5 c6;Berlin Defense=e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5 Qxd8+ Kxd8
++w|Blackmar-Diemer Gambit|49–52|d4 d5 e4 dxe4 Nc3 Nf6 f3 exf3 Nxf3 g6 Bc4 Bg7 O-O O-O
++w|Veresov Attack|49–52|d4 Nf6 Nc3 d5 Bg5 Nbd7 Nf3 g6 e3 Bg7 Bd3 O-O
++w|Center Game|48–51|e4 e5 d4 exd4 Qxd4 Nc6 Qe3 Nf6 Nc3 Bb4 Bd2 O-O O-O-O
++w|Stonewall Attack|50–53|d4 d5 e3 Nf6 Bd3 c5 c3 Nc6 f4 e6 Nf3 Bd6 O-O O-O Ne5
++b|Chigorin Defense|47–50|d4 d5 c4 Nc6 Nc3 dxc4 Nf3 Nf6 e4 Bg4 Be3 e6 Bxc4 Bb4
++b|Czech Defense|46–49|e4 d6 d4 Nf6 Nc3 c6 f4 Qa5 Bd3 e5 Nf3 Bg4
++b|Elephant Gambit|45–48|e4 e5 Nf3 d5 exd5 Bd6 d4 e4 Ne5 Nf6
++b|Latvian Gambit|44–47|e4 e5 Nf3 f5 Nxe5 Qf6 d4 d6 Nc4 fxe4
++b|Hippo Defense|46–49|e4 g6 d4 Bg7 Nc3 d6 Nf3 e6 Be3 a6 Qd2 b6 Bd3 Bb7 O-O Nd7 Rfe1 Ne7`;
+VAR.split('\n').forEach(l=>{const p=l.split('|');if(l[0]==='+'){const side=p[0][1];O.push({n:p[1],w:p[2]&&'',t:side.toUpperCase(),vs:[],v:[{n:p[1],s:side,m:p[3].split(' ')}]});return}
+ const o=O.find(x=>x.n===p[0]),side=o.v[0].s;o.v=p[1].split(';').map(x=>{const[n,m]=x.split('=');return{n,s:side,m:m.split(' ')}})});
+function learn(o,vi){clear();const my=nav,root=$('main');
+ if(vi===undefined&&o.v.length>1){root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back">‹</button><h2>${o.n}</h2></header><p>Choose a variation to learn.</p><div class="vl"></div>`;$('#bk0').onclick=()=>shell('Openings');
+  o.v.forEach((v,j)=>{const b=document.createElement('button');b.innerHTML=`<b>${v.n}</b><small>${v.m.slice(0,6).join(' ')}</small>`;b.onclick=()=>learn(o,j);$('.vl').appendChild(b)});return}
+ const V=o.v[vi||0],us=V.s;let base=V.m,w=null,eng;user.last=o.n;save();
+ root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back">‹</button><div><h2>${V.n}</h2><small>${o.n}, you play ${us==='w'?'White':'Black'}</small></div></header><div class="seg" id="tabs"></div><div class="chips" id="ls"></div><div class="seg ph" id="ph"></div><div class="coach"><span class="av">♞</span><p id="st" aria-live="polite"></p></div><div id="b"></div><div class="prog"><i id="pr"></i></div><div class="acts"><button id="hn">💡<span>Hint</span></button><button id="rs">↺<span>Restart</span></button><button id="nl" class="go">▶<span>Next</span></button></div>`;
+ $('#bk0').onclick=()=>o.v.length>1?learn(o):shell('Openings');
  const st=(t,bad)=>{if(my===nav){$('#st').textContent=t;$('.coach').classList.toggle('bad',!!bad)}};
- const prog=()=>{const e=$('#pr');if(e)e.style.width=(line.length?i/line.length*100:0)+'%'};
- let g=new Chess(),line=[],start=[],i=0,hint=false,last=null,ctl;
- const fresh=$('#b').cloneNode();$('#b').replaceWith(fresh);
- const next=()=>{if(my!==nav)return;hint=false;prog();
-  if(i>=line.length){st('Line complete. Well done!');if(tab)$('#ls .on')?.classList.add('done');ctl.paint();return}
-  if(g.turn()!==us){later(()=>{last=g.move(line[i++],{sloppy:true});ctl.paint({anim:last});next()},550);return}
-  const h=new Chess(g.fen()),m=h.move(line[i],{sloppy:true});st(start.intro?`Play ${m.san}`:'Your move. Find the best reply.');ctl.paint()};
+ let g=new Chess(),line=[],start=[],i=0,hint=false,last=null,ctl,ph=0,from=0,end=0,miss=new Set();
+ const fresh=$('#b');
+ const asks=()=>g.turn()===us&&i>=from&&(ph!==4||miss.has(i));
  const want=()=>new Chess(g.fen()).move(line[i],{sloppy:true});
- ctl=playable(fresh,{get:s=>g.get(s),turn:()=>g.turn(),moves:a=>g.moves(a),board:()=>g.board(),fen:()=>g.fen()},()=>({flip:us==='b',last,hint:hint&&i<line.length?want().from:null}),()=>my===nav&&g&&g.turn()===us&&i<line.length,mv=>{const m=want();
-  if(mv.from===m.from&&mv.to===m.to){last=g.move(line[i++],{sloppy:true});ctl.paint(mv.drag?{}:{anim:last});next()}else{st(`Not quite. Better is ${m.san}`,1);hint=true;ctl.paint()}});
- g=new Chess();
- const run=(pre,ms,intro)=>{timers.forEach(clearTimeout);start=pre.slice();start.intro=intro;g=play(pre);line=ms;i=0;last=null;ctl.reset();next()};
+ const step=a=>{last=g.move(line[i++],{sloppy:true});ctl.paint(a?{anim:last}:{});next()};
+ const next=()=>{if(my!==nav)return;hint=false;$('#pr').style.width=(end?i/end*100:0)+'%';
+  if(i>=end){ctl.paint();if(!end)return;
+   if(ph===3&&miss.size){st('Now redo the moves you missed. Press Next.');return}
+   st(ph>=3?'You know this line. Press Next for another.':'Well done. Press Next.');if(ph>=3&&tab)$('#ls .on')?.classList.add('done');return}
+  if(!asks()){later(()=>step(true),ph===0?550:250);return}
+  st(ph===0?`Play ${want().san}`:'Your move, from memory.');ctl.paint()};
+ ctl=playable(fresh,{get:s=>g.get(s),turn:()=>g.turn(),moves:a=>g.moves(a),board:()=>g.board(),fen:()=>g.fen()},()=>({flip:us==='b',last,hint:(hint||ph===0)&&i<end&&asks()?want().from:null}),()=>my===nav&&i<end&&asks(),mv=>{const m=want();
+  if(mv.from===m.from&&mv.to===m.to)step(!mv.drag);else{miss.add(i);st(`Not quite. Play ${m.san}`,1);hint=true;ctl.paint()}});
+ const phase=p=>{timers.forEach(clearTimeout);ph=p;const n=line.length,half=Math.ceil(n/2);from=p===2?half:0;end=p===1?half:n;if(p<4&&p!==0)miss=new Set();g=play(start);i=0;last=null;ctl.reset();[...$('#ph').children].forEach((b,j)=>b.className=j===p?'on':'');ctl.paint();next()};
+ const run=(pre,ms)=>{start=pre.slice();line=ms;miss=new Set();phase(0)};
+ ['Learn','1st half','2nd half','Full'].forEach((n,p)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>line.length&&phase(p);$('#ph').appendChild(b)});
+ $('#nl').onclick=()=>{if(i<end)return;if(ph<3)return phase(ph+1);if(ph===3&&miss.size)return phase(4);if(!tab)return show(1);const n=$('#ls .on')?.nextElementSibling;n?n.click():tab===1?show(2):learn(o)};
  const engineUp=async()=>{if(!eng){const e=spawn();engines.push(e);eng=e.ready.then(ok=>ok?e:null)}return eng};
  let q=Promise.resolve();const ask=(fen,pv)=>{const r=q.then(async()=>{const e=await engineUp();if(!e||my!==nav)throw 0;return runOn(e,fen,16,800,pv)});q=r.catch(()=>{});return r};
  const san=(f,u)=>uciMove(new Chess(f),u)?.san;
@@ -1224,13 +1256,15 @@ function learn(o){clear();const my=nav,root=$('main'),us=o.v[0].s,base=o.v[0].m;
   for(const r of opp){const c=play(root0);if(!c.move(r,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1} of ${opp.length}…`);out.push({pre:root0,ms:[c.history().pop(),...await extend(c,5)]})}
   if(out.length)cache[key]=out;return out}
  let tab=0;
- const show=async t=>{tab=t;[...$('#tabs').children].forEach((b,j)=>b.className=j===t?'on':'');const ls=$('#ls');ls.innerHTML='';timers.forEach(clearTimeout);
-  if(!t){run([],base,true);return}
-  g=play(base);line=[];i=0;last=null;ctl.reset();ctl.paint();st('Stockfish is preparing the lines…');
+ const show=async t=>{tab=t;[...$('#tabs').children].forEach((b,j)=>b.className=j===t?'on':'');const ls=$('#ls');ls.innerHTML='';timers.forEach(clearTimeout);line=[];end=0;i=0;start=base.slice();g=play(base);last=null;ctl.reset();ctl.paint();
+  if(!t){
+   if(base.length<12){st('Stockfish is completing the structure…');try{base=base.concat(await extend(play(base),14-base.length))}catch(e){}if(my!==nav||tab!==t)return}
+   run([],base);return}
+  st('Stockfish is preparing the lines…');
   try{const L=await lines(t===2);if(my!==nav||tab!==t)return;if(!L.length)return st('No lines found. Try again.');
-   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}</small>vs ${x.ms[0]}`;b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');b.scrollIntoView({block:'nearest',inline:'center'});run(x.pre,x.ms)};ls.appendChild(b)});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
- ['Intro','Opening','Middlegame'].forEach((n,t)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(t);$('#tabs').appendChild(b)});
- $('#hn').onclick=()=>{hint=true;ctl.paint()};$('#rs').onclick=()=>tab?w&&run(w.pre,w.ms):run([],base,true);
+   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}</small>vs ${x.ms[0]}`;b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b)});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
+ ['Structure','Opening','Middlegame'].forEach((n,t)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(t);$('#tabs').appendChild(b)});
+ $('#hn').onclick=()=>{hint=true;ctl.paint()};$('#rs').onclick=()=>line.length&&phase(ph);
  show(0)}
 /* menu: Spassky–Fischer, Reykjavik 1972, game 5 */
 const SF='d4 Nf6 c4 e6 Nc3 Bb4 Nf3 c5 e3 Nc6 Bd3 Bxc3+ bxc3 d6 e4 e5 d5 Ne7 Nh4 h6 f4 Ng6 Nxg6 fxg6 fxe5 dxe5 Be3 b6 O-O O-O a4 a5 Rb1 Bd7 Rb2 Rb8 Rbf2 Qe7 Bc2 g5 Bd2 Qe8 Be1 Qg6 Qd3 Nh5 Rxf8+ Rxf8 Rxf8+ Kxf8 Bd1 Nf4 Qc2 Bxa4'.split(' ');
@@ -1272,6 +1306,7 @@ textarea{width:100%;background:var(--dp);color:var(--ink);border:2px solid var(-
 .acts{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px;max-width:520px}.acts button{font-size:20px;padding:8px}.acts span{display:block;font-size:13px}
 /* stockfish */
 h1.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:28px;margin:0 0 6px}.brand i{font-style:normal;width:42px;height:42px;border-radius:11px;background:var(--acc);color:#14200a;display:grid;place-items:center}
+.vl{display:grid;gap:10px;max-width:520px}.vl button{text-align:left;padding:14px}.vl small{display:block;color:var(--mut);font-weight:400}.seg.ph{grid-template-columns:repeat(4,1fr);margin:0 0 10px}.seg.ph button{font-size:13px}
 #lv{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;max-width:520px}#lv button{padding:0;min-height:48px;font-size:17px}#lv button:last-child{grid-column:1/-1}
 #cl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:520px}#cl button{min-height:64px}
 #tm{-webkit-appearance:none;appearance:none;padding:0;border:0;flex:none;cursor:pointer;width:52px;height:30px;border-radius:15px;background:var(--line);position:relative;vertical-align:middle;margin-right:8px}#tm::after{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}#tm:checked{background:var(--acc)}#tm:checked::after{left:25px}
@@ -1284,7 +1319,7 @@ h1.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:28px
 <script>
 const shell3=shell;shell=(p='Menu')=>{shell3(p);const I={Menu:'♜',Openings:'♗','Stockfish 19':'♞',Settings:'⚙'};document.querySelectorAll('nav button').forEach(b=>{const t=b.textContent;b.innerHTML=`<i>${I[t]}&#xFE0E;</i>${t}`})};
 menu=root=>{let k=0;const g=new Chess(),last=O.find(o=>o.n===user.last);
- root.innerHTML=`<h1 class="brand"><i>♟&#xFE0E;</i>Repertoire</h1><div class="who"><span>Bobby Fischer <small>Black</small></span><small>Reykjavik 1972, game 5</small></div><div id="b"></div><div class="who"><span>Boris Spassky <small>White</small></span><small id="st"></small></div><div class="tiles"><button class="go" id="t0"><i>♗&#xFE0E;</i>${last?'Continue '+last.n:'Learn an opening'}<small>40 openings, taught move by move</small></button><button id="t1"><i>♞&#xFE0E;</i>Play Stockfish<small>12 levels</small></button><button id="t2"><i>♕&#xFE0E;</i>Analyse a game<small>Paste a PGN</small></button></div>`;
+ root.innerHTML=`<h1 class="brand"><i>♟&#xFE0E;</i>Repertoire</h1><div class="who"><span>Bobby Fischer <small>Black</small></span><small>Reykjavik 1972, game 5</small></div><div id="b"></div><div class="who"><span>Boris Spassky <small>White</small></span><small id="st"></small></div><div class="tiles"><button class="go" id="t0"><i>♗&#xFE0E;</i>${last?'Continue '+last.n:'Learn an opening'}<small>Taught move by move</small></button><button id="t1"><i>♞&#xFE0E;</i>Play Stockfish<small>12 levels</small></button><button id="t2"><i>♕&#xFE0E;</i>Analyse a game<small>Paste a PGN</small></button></div>`;
  const show=(n,anim)=>{k=(n+SF.length+1)%(SF.length+1);g.reset();let m=null;for(let j=0;j<k;j++)m=g.move(SF[j]);draw($('#b'),g,{last:m,anim:anim?m:null});$('#st').textContent=k===SF.length?'Resigns, 0-1':m?`${Math.ceil(k/2)}${k%2?'.':'…'} ${m.san}`:'Start'};
  const tick=()=>later(()=>{if(!$('#t0'))return;show(k+1,true);tick()},k===SF.length?4000:1100);
  $('#t0').onclick=()=>last?learn(last):shell('Openings');$('#t1').onclick=()=>shell('Stockfish 19');$('#t2').onclick=()=>{shell('Stockfish 19');$('.seg button:last-child').click()};

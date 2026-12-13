@@ -930,9 +930,9 @@ document.head.appendChild(Object.assign(document.createElement('style'),{textCon
 
 /* 8 lines per opening: the opponent's 4 best replies (Stockfish) and its 4 most played replies; if one group is short the other fills in */
 const qa=async(fen,my,pv=1)=>{const k='q|'+fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:12,time:300,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
-const qmax=async(fen,my,pv)=>{const k='m|'+fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:26,time:8000,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
-const qm=async(fen,my,pv)=>{const k='d|'+fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:22,time:3500,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
-const qb=async(fen,my,pv=1)=>{const k='b|'+fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:18,time:800,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
+const qmax=async(fen,my,pv)=>{const k='m|'+fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:18,time:1500,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
+const qm=async(fen,my,pv)=>{const k='d|'+fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:16,time:700,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
+const qb=async(fen,my,pv=1)=>{const k='b|'+fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:14,time:250,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
 /* most played replies: Lichess opening explorer (needs a token), otherwise the stored statistics */
 async function popLive(g,n){
  if(user.lt){const ck='ex|'+pkey(g),c=store.get(ck);if(c)return{live:true,list:c};
@@ -944,7 +944,7 @@ async function build8(sp,P,my,prog){
  const us=sp.side,base=sp.base,out=[];
  /* play on from a position: Stockfish's best for both sides, your opening moves (ww) whenever they are good; stops when captures and checks have settled */
  const run=async(g,m,ww,calm0)=>{let e=0,calm=calm0;
-  for(let i=0;i<14&&!g.game_over();i++){const mine=g.turn()===us,rr=await qb(g.fen(),my,mine&&ww.length?6:1);if(rr===null)return null;if(!rr.length)break;
+  for(let i=0;i<10&&!g.game_over();i++){const mine=g.turn()===us,rr=await qb(g.fen(),my,mine&&ww.length?6:1);if(rr===null)return null;if(!rr.length)break;
    if(i===0)e=val(rr[0]);let c=rr[0];if(mine&&ww.length){const pk=chooseWant(g,rr,ww,P.thr);if(pk){c=pk.c;ww=ww.filter(x=>x!==pk.w)}}
    const x=uciMove(g,c.uci);if(!x)break;m.push(x.san);calm=(x.captured||/[+#]/.test(x.san))?0:calm+1;
    if(i>=3&&calm>=2&&!ww.length&&!g.in_check())break}

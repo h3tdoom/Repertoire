@@ -582,7 +582,7 @@ async function study(o,si=0,k=0,vs=null){
 
 /* your own moves: play either side, Stockfish rates each move and shows the best line */
 const XC=new Map();
-async function deep(fen,my){if(XC.has(fen))return XC.get(fen);const r=await An.run(fen,{depth:16,time:1500});if(r===null||my!==nav)return null;if(r===false)return false;if(r.length)XC.set(fen,r);return r}
+async function deep(fen,my){if(XC.has(fen))return XC.get(fen);const r=await An.run(fen,{depth:16,time:1500,pv:3});if(r===null||my!==nav)return null;if(r===false)return false;if(r.length)XC.set(fen,r);return r}
 function pvText(fen,line,n){const g=new Chess(fen);let no=+fen.split(' ')[5]||1;const out=[];for(let i=0;i<Math.min(n,line.length);i++){const w=g.turn()==='w',m=uciMove(g,line[i]);if(!m)break;out.push((w?no+'.':(i===0?no+'…':''))+m.san);if(!w)no++}return out.join(' ')}
 function evalText(top,turn){if(top.mate!==undefined){const w=(top.mate>0)===(turn==='w');return (w?'White':'Black')+' mates in '+Math.abs(top.mate)}const w=turn==='w'?top.cp:-top.cp;return (w>=0?'+':'')+(w/100).toFixed(1)+(w>30?' (White is better)':w<-30?' (Black is better)':' (about equal)')}
 async function explore(o,si,vs){
@@ -591,10 +591,14 @@ async function explore(o,si,vs){
  const sp=X.sp,flip=sp.side==='b';
  root.innerHTML=`<h2>${o.n}${vs?' vs '+X.vsName:''}: your own moves</h2><p>Move the pieces for either side. Stockfish rates each move and shows the best line from the new position.</p><div id="b"></div><div class="row"><button id="un">Undo</button><button id="rs">Reset</button><button id="bm" disabled>Play best move</button><button id="bl" disabled>Play best line</button><button id="bk">Back to lines</button></div><div id="fb"></div>`;
  const g=new Chess();const start=g.fen();
- let last=null,cur=null,plan=null,hist=[],tk=0,P;
+ let last=null,cur=null,plan=null,hist=[],tk=0,P,auto=true,said='';
  /* your opening moves that are not on the board yet */
  const planned=()=>{const t=new Chess(),mine=[];sp.base.forEach(m=>{const r=t.move(m,{sloppy:true});if(r&&r.color===sp.side)mine.push(r.san)});const done=g.history({verbose:true}).filter(x=>x.color===sp.side).map(x=>cln(x.san));return mine.filter(x=>!done.includes(cln(x)))};
  const steer=async(h,ww)=>{const rr=await qb(h.fen(),my,h.turn()===sp.side&&ww.length?6:1);if(!rr||!rr.length)return null;const pk=h.turn()===sp.side&&ww.length?chooseWant(h,rr,ww,LV[0].thr):null;return{uci:(pk?pk.c:rr[0]).uci,w:pk&&pk.w}};const fb=$('#fb');
+ /* his move: the most played one in the Lichess data, Stockfish only when there is none */
+ const reply=async h=>{const PL=await popLive(h,20);for(const[san,pct]of PL.list){const m=h.moves({verbose:true}).find(x=>cln(x.san)===cln(san));if(m)return{uci:m.from+m.to+(m.promotion||''),san:m.san,pct,live:PL.live}}
+  const q=await steer(h,[]);return q&&{uci:q.uci}};
+ const mv4=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});
  const info=()=>({flip,last,check:g.in_check()&&!g.in_checkmate()?kingSq(g):null});
  const verdict=(prev,after)=>{const pa=prev&&XC.get(prev.fen);if(!pa||!pa.length)return'';
   const same=pa[0].uci.slice(0,4)===prev.uci.slice(0,4),loss=Math.max(0,WN(val(pa[0]))-WN(after)),cls=same?'Best move':loss<5?'Good move':loss<10?'Inaccuracy':loss<20?'Mistake':'Blunder',
@@ -603,28 +607,36 @@ async function explore(o,si,vs){
   return `<p><b>${num(prev.ply,prev.san)}</b> <b style="color:${C}">${cls}</b></p>${better}`};
  const look=async()=>{const t=++tk,fen=g.fen(),prev=hist[hist.length-1];cur=null;$('#bm').disabled=$('#bl').disabled=true;
   if(g.game_over()){fb.innerHTML=`<div class="card">${prev?verdict(prev,g.in_checkmate()?1e4:0):''}<p><b>${g.in_checkmate()?'Checkmate.':'Draw.'}</b></p></div>`;return}
+  if(auto&&g.turn()!==sp.side){fb.innerHTML='<div class="card"><span class="spin"></span>He is replying…</div>';
+   const a=prev&&XC.get(prev.fen)?await deep(fen,my):null;if(t!==tk||my!==nav)return;const rated=a&&a.length?verdict(prev,-val(a[0])):'';
+   const q=await reply(new Chess(fen));await new Promise(z=>setTimeout(z,400));if(t!==tk||my!==nav)return;
+   if(q){said=rated+(q.pct!=null?'':'<p class="sm">No popularity data here, so Stockfish chose his move.</p>');apply(mv4(q.uci));return}}
   fb.innerHTML='<div class="card"><span class="spin"></span>Stockfish is thinking…</div>';
   const r=await deep(fen,my);if(t!==tk||my!==nav||r===null)return;
   if(r===false||!r.length){fb.innerHTML='<div class="card"><p>Stockfish could not load.</p><p class="sm" id="why"></p></div>';$('#why').textContent=report();return}
   const top=r[0];plan=null;let tip='';
   if(g.turn()===sp.side&&planned().length){const q=await steer(new Chess(fen),planned());if(t!==tk||my!==nav)return;if(q&&q.w){plan=q.uci;const m=uciMove(new Chess(fen),q.uci);if(m)tip=`<p><b>Keep your opening:</b> ${m.san}</p>`}}
   cur=r;$('#bm').disabled=$('#bl').disabled=false;
-  fb.innerHTML=`<div class="card">${prev?verdict(prev,-val(top)):''}<p><b>Evaluation:</b> ${evalText(top,g.turn())}</p>${tip}<p><b>Best line:</b> ${pvText(fen,top.line||[top.uci],12)}</p></div>`;
+  const yours=g.turn()===sp.side,score=c=>yours?val(c):-val(c),share=Math.round(WN(score(top))),
+   num2=c=>{const v=score(c);return Math.abs(v)>9000?(v>0?'You mate':'He mates'):(v>=0?'+':'')+(v/100).toFixed(1)};
+  fb.innerHTML=`<div class="card">${said}${prev?verdict(prev,-val(top)):''}<p><b>Your advantage:</b> ${num2(top)}</p><div role="img" aria-label="Your winning chances ${share}%" style="height:12px;border:1px solid #888;border-radius:6px;background:#444;overflow:hidden"><div style="height:100%;width:${share}%;background:#6aa84f"></div></div>${tip}<p><b>${yours?'Your best lines':'His best lines'}:</b></p>${r.slice(0,3).map(c=>`<p><b>${num2(c)}</b> ${pvText(fen,c.line||[c.uci],10)}</p>`).join('')}</div>`;said='';
   if(prev&&g.turn()===sp.side){const h=g.history();const before=new Chess(prev.fen),PL=await popLive(before,20);if(t!==tk||my!==nav)return;
    const hit=PL.list.find(x=>cln(x[0])===cln(prev.san)),pct=hit?hit[1]:null,p=document.createElement('div');p.className='card';
    p.innerHTML=`<p><b>${prev.san}</b>: ${pct!=null?'played '+pct+'% of the time'+(PL.live?' on Lichess':' (stored estimate)'):PL.live?'played less than 1% of the time':'no popularity data (add a Lichess token)'}.</p>`;
    const btn=document.createElement('button');btn.className='go';btn.textContent='Make a counter line';p.appendChild(btn);fb.appendChild(p);
    btn.onclick=async()=>{btn.disabled=true;btn.textContent='Stockfish is building the line…';const c=new Chess(),m=h.slice();m.forEach(x=>c.move(x));let ww=planned();const end=Math.max(h.length,sp.base.length)+10;
-    while(m.length<end&&!c.game_over()){const q=await steer(c,ww);if(my!==nav)return;if(!q)break;if(q.w)ww=ww.filter(y=>y!==q.w);const r=uciMove(c,q.uci);if(!r)break;m.push(r.san)}
+    while(m.length<end&&!c.game_over()){const q=c.turn()===sp.side?await steer(c,ww):await reply(c);if(my!==nav)return;if(!q)break;if(q.w)ww=ww.filter(y=>y!==q.w);const r=uciMove(c,q.uci);if(!r)break;m.push(r.san)}
     const K='cust|'+X.key,l=store.get(K)||[];l.push({sec:'Your Lines',cut:0,m,b:h.length-1,pct,e:val(top)});store.set(K,l);btn.textContent='Saved under Your Lines'}}};
  const apply=(mv,quiet)=>{if(g.game_over())return false;const fen=g.fen(),r=g.move({from:mv.from,to:mv.to,promotion:mv.promotion||'q'});if(!r)return false;
   last=r;hist.push({fen,san:r.san,uci:r.from+r.to+(r.promotion||''),ply:g.history().length-1});P.paint({anim:mv.drag?null:r});if(!quiet)look();return true};
- P=playable($('#b'),g,info,()=>!g.game_over(),mv=>apply(mv),null);
- $('#un').onclick=()=>{if(!hist.length)return;stop();tk++;g.undo();hist.pop();const h=g.history({verbose:true});last=h.length?h[h.length-1]:null;P.reset();P.paint();look()};
- $('#rs').onclick=()=>{stop();tk++;g.load(start);hist=[];last=null;P.reset();P.paint();look()};
+ P=playable($('#b'),g,info,()=>!g.game_over()&&(!auto||g.turn()===sp.side),mv=>apply(mv),null);
+ {const b=document.createElement('button'),lab=()=>b.textContent=auto?'His moves: Lichess':'His moves: you';lab();b.onclick=()=>{auto=!auto;tk++;lab();look()};$('#bk').parentNode.insertBefore(b,$('#bk'))}
+ $('#un').onclick=()=>{if(!hist.length)return;stop();tk++;g.undo();hist.pop();const h=g.history({verbose:true});while(auto&&hist.length&&g.turn()!==sp.side){g.undo();hist.pop();h.pop()}last=h.length?h[h.length-1]:null;said='';P.reset();P.paint();look()};
+ $('#rs').onclick=()=>{stop();tk++;g.load(start);hist=[];said='';last=null;P.reset();P.paint();look()};
  $('#bm').onclick=()=>{if(!cur)return;const u=plan||cur[0].uci;apply({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'})};
- $('#bl').onclick=()=>{if(!cur)return;const u=(cur[0].line||[cur[0].uci]).slice(0,8);let i=0;$('#bm').disabled=$('#bl').disabled=true;tk++;
-  const run=()=>{if(i>=u.length||g.game_over())return look();const x=u[i++];apply({from:x.slice(0,2),to:x.slice(2,4),promotion:x[4]||'q'},true);later(run,800)};run()};
+ $('#bl').onclick=async()=>{if(!cur)return;$('#bm').disabled=$('#bl').disabled=true;const t=++tk;
+  for(let i=0;i<8&&!g.game_over();i++){const h=new Chess(g.fen()),q=g.turn()===sp.side?await steer(h,planned()):await reply(h);if(t!==tk||my!==nav||!q)break;apply(mv4(q.uci),true);await new Promise(z=>setTimeout(z,700));if(t!==tk||my!==nav)return}
+  if(t===tk&&my===nav)look()};
  $('#bk').onclick=()=>study(o,si,0,vs);
  const stop=()=>{timers.forEach(clearTimeout);timers=[]};
  look()}

@@ -266,7 +266,7 @@ async function judge(r,after){
     else if(V[rm.captured]>V[rm.piece])why=`${rm.san} wins your ${PN[rm.captured]} for a ${PN[rm.piece]}, so you lose material.`}}
   if(!why&&bm.captured&&!r.captured)why=`You missed ${bm.san}, which wins a ${PN[bm.captured]}.`;
   if(!why&&bm.san.includes('+'))why=`You missed ${bm.san}, a check that keeps the initiative.`;
-  if(!why)why=`Stockfish's evaluation drops from ${fe(val(a[0]))} to ${fe(cp)} (in pawns, for you), so this move gives away part of your position.`}
+  if(!why)why=`Stockfish's evaluation goes from ${fe((r.color==='w'?1:-1)*val(a[0]))} to ${fe((r.color==='w'?1:-1)*cp)} (+ favours White, − favours Black), so this move gives away part of your position.`}
  return{cls,why,bad,best:{san:bm.san,from:bm.from,to:bm.to}}}
 
 async function accOf(moves){const out=[];for(const x of moves){const a=await An.run(x.before,{depth:10,time:400});if(!a||!a.length)return null;const g=new Chess(x.before);g.move(x.san,{sloppy:true});let af;
@@ -411,7 +411,7 @@ const norm=x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 function list(box,items){box.innerHTML='';if(!items.length)box.textContent='No openings found.';items.forEach(o=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<span>${o.n}${o.v.length>1?`<span class="sm">${o.v.length} variations</span>`:''}</span>${tag(o.t)}`;b.onclick=()=>study(o,0,0);box.appendChild(b)})}
 function openings(root,f='All',q=''){
  root.innerHTML='<h2>Openings</h2><div class="row"></div><input id="q" type="search" placeholder="Search openings…" aria-label="Search openings" style="width:100%;margin-bottom:8px"><div></div>';const[,r,,box]=root.children;
- const show=()=>{const t=norm($('#q').value.trim());list(box,O.filter(o=>(f==='All'||o.t===f[0]||o.t==='Both')&&(!t||norm(o.n).includes(t)||o.v.some(v=>norm(v.n).includes(t)))))};
+ const show=()=>{const t=norm($('#q').value.trim());list(box,O.filter(o=>(f==='All'||o.v.some(v=>v.s===f[0].toLowerCase()))&&(!t||norm(o.n).includes(t)||o.v.some(v=>norm(v.n).includes(t)))))};
  ['All','White','Black'].forEach(x=>{const b=document.createElement('button');b.textContent=x;if(x===f)b.className='on';b.onclick=()=>openings(root,x,$('#q').value);r.appendChild(b)});
  $('#q').value=q;$('#q').oninput=show;show()}
 const setups=o=>o.v.map(v=>({side:v.s,base:v.m,label:v.n}));
@@ -513,7 +513,7 @@ async function study(o,si=0,k=0,vs=null){
  const prog=(l,t,n,r)=>busy(`Stockfish is building lines… move ${l} of ${t} · ${r} line${r>1?'s':''} so far`);
  let pr=store.get('ln|'+key);if(pr&&vs&&(pr.bad||pr.v!==3))pr=null;
  if(!pr){busy('Stockfish is finding good lines…');try{const r=await build(sp,{...LV[0],want:X.want},my,prog);if(!r||my!==nav)return;pr={lvl:1,lines:r,root:r.root,v:3}}catch(e){return fail()}store.set('ln|'+key,pr)}
- if(pr.bad){st(`Stockfish says this matchup is already close to lost for you (${ev(pr.root)} from your side), so I did not build lines. These two openings don’t fit well together here. Try another opponent opening.`);return}
+ if(pr.bad){st(`Stockfish says this matchup is already close to lost for you (${ev(uc==='w'?pr.root:-pr.root)}; + favours White, − favours Black), so I did not build lines. These two openings don’t fit well together here. Try another opponent opening.`);return}
  if(!pr.lines.length){st('No continuation here.');return}
  if(vs)regVs(o.n,si,vs);
  if(k>=pr.lines.length)k=0;
@@ -521,11 +521,11 @@ async function study(o,si=0,k=0,vs=null){
  const dn=()=>store.get('done')||{},ls=$('#ls');
  const used={};pr.lines.forEach((l,j)=>{let c=0;if(j){const a=pr.lines[j-1].m;while(c<a.length&&c<l.m.length&&a[c]===l.m[c])c++}c=Math.min(c,l.m.length-1);let nm='Variation “'+num(bp+c,l.m[c])+'”';used[nm]=(used[nm]||0)+1;if(used[nm]>1)nm+=' ('+used[nm]+')';
   const b=document.createElement('button');b.className='item'+(j===k?' on':'');
-  b.innerHTML=`<span class="ln">${dn()[dk(o,si,j,tag)]?'✓ ':''}${nm}</span><span class="sm">${ev(l.e||0)}</span>`;
+  b.innerHTML=`<span class="ln">${dn()[dk(o,si,j,tag)]?'✓ ':''}${nm}</span><span class="sm">${ev((uc==='w'?1:-1)*(l.e||0))}</span>`;
   b.onclick=()=>study(o,si,j,vs);ls.appendChild(b)});
  {const cur=ls.children[k];if(cur)ls.scrollTop=Math.max(0,cur.offsetTop-ls.offsetTop-40)}
  const got=pr.lines.filter((l,j)=>dn()[dk(o,si,j,tag)]).length;
- $('#info').textContent=`Stockfish found ${pr.lines.length} good lines. In each one the opponent only plays good moves and you answer with Stockfish’s best. Pick a line, then drag or tap the pieces to play it. The number on the right is from your side (+ is good for you); Lichess always shows White’s view, so the sign flips when you play Black.`+(got?` Mastered: ${got} of ${pr.lines.length}.`:'');
+ $('#info').textContent=`Stockfish found ${pr.lines.length} good lines. In each one the opponent only plays good moves and you answer with Stockfish’s best. Pick a line, then drag or tap the pieces to play it. On the advantage bar, + means White is better and − means Black is better.`+(got?` Mastered: ${got} of ${pr.lines.length}.`:'');
  const more=document.createElement('button');more.textContent=(pr.lvl||1)>=LV.length?'No more lines to find':'Find more lines';more.disabled=(pr.lvl||1)>=LV.length;$('#lm').appendChild(more);
  const extend=async auto=>{const lv=Math.min((pr.lvl||1)+1,LV.length);more.disabled=true;busy('Stockfish is looking for more lines…');
   let r;try{r=await build(sp,{...LV[lv-1],want:X.want},my,prog)}catch(e){return fail()}if(!r||my!==nav)return;
@@ -681,7 +681,25 @@ w|Tennison Gambit|Nf3 d5 e4
 b|From Gambit|f4 e5
 w|Orangutan Opening|b4 e5 Bb2
 w|Grob Attack|g4 d5 Bg2`.split('\n').forEach(l=>{const[s,n,m]=l.split('|');if(!O.some(o=>o.n===n))O.push({n,t:s.toUpperCase(),vs:[],v:[{n:'Main',s,m:m.split(' ')}]})});
-O.sort((a,b)=>a.n.localeCompare(b.n));
+/* group variations under their family; White families first, then Black, A-Z */
+`Italian Game:Paris Defence,Greco Attack,Giuoco Piano,Evans Gambit,Fried Liver Attack,Max Lange Attack
+Sicilian Defence:Accelerated Dragon,Rossolimo Attack,Moscow Variation,Wing Gambit
+Caro-Kann:Fantasy Caro-Kann,Alien Gambit,Martian Gambit,Panov-Botvinnik Attack
+French Defence:Fort Knox French
+Queen's Gambit Declined:Tarrasch Defence,Baltic Defence
+Ruy Lopez:Schliemann Defence,Berlin Defence,Marshall Attack
+Petrov Defence:Stafford Gambit,Cochrane Gambit
+Two Knights Defence:Traxler Counterattack
+Bishop's Opening:Urusov Gambit
+Zukertort Opening:Tennison Gambit
+King's Gambit:Falkbeer Countergambit
+Scotch Game:Göring Gambit
+Four Knights:Halloween Gambit
+Benoni:Czech Benoni`.split('\n').forEach(l=>{const[p,kids]=l.split(':'),P=O.find(o=>o.n===p);if(!P)return;
+ kids.split(',').forEach(k=>{const i=O.findIndex(o=>o.n===k);if(i<0)return;O[i].v.forEach(v=>P.v.push({n:O[i].v.length>1?k+' – '+v.n:k,m:v.m,s:v.s}));O.splice(i,1)})});
+{const i=O.findIndex(o=>o.n==='From Gambit');if(i>=0)O.splice(i,1)} /* already inside Bird's Opening */
+O.forEach(o=>o.t=o.v[0].s.toUpperCase());
+O.sort((a,b)=>(a.t==='B')-(b.t==='B')||a.n.localeCompare(b.n));
 
 /* full-strength, deeper lines; new storage keys so old weaker lines are rebuilt */
 const sg=store.get,ss=store.set,K=k=>/^(ln\||vb\||done$)/.test(k)?'full|'+k:k;
@@ -718,8 +736,9 @@ async function rateOpening(sp,out){
   ['Center control',cl(7.5+(a.cen-b.cen)*.35),.125],['King safety',cl(7.5+(a.safe-b.safe)*.6),.125],
   ['Piece activity',cl(7.5+(a.act-b.act)*.15),.125],['Development',cl(7.5+(a.dev-b.dev)*.8),.125]];
  if(Math.abs(cp)>300)P[0][1]=cp>0?10:1;
+ const wcp=sp.side==='w'?cp:-cp;
  let s=P.reduce((t,x)=>t+x[1]*x[2],0);if(cp<-300)s=Math.min(s,3);
- out.innerHTML=`<h3>${s.toFixed(1)} / 10</h3>${bar(cp)}<p>Evaluation after the opening, from your side: <b>${ev(cp)}</b></p>${P.map(x=>`<p>${x[0]}: ${x[1].toFixed(1)}</p>`).join('')}<p class="sm">Stockfish is AI, AI can make mistakes</p>`}
+ out.innerHTML=`<h3>${s.toFixed(1)} / 10</h3><p>Score for ${sp.side==='w'?'White':'Black'}</p>${bar(wcp)}<p>Advantage bar: <b>${ev(wcp)}</b> (${Math.abs(wcp)<=30?'about equal':wcp>0?'White is better':'Black is better'})</p>${P.map(x=>`<p>${x[0]}: ${x[1].toFixed(1)}</p>`).join('')}<p class="sm">Stockfish is AI, AI can make mistakes</p>`}
 let cur;const st0=study;study=(o,si=0,k=0,vs=null)=>{cur={o,si};return st0(o,si,k,vs)};
 
 new MutationObserver(()=>{
@@ -736,20 +755,16 @@ Blackburne Shilling|b|6|e4 e5 Nf3 Nc6 Bc4 Nd4 Nxe5 Qg5 Nxf7 Qxg2 Rf1 Qxe4+ Be2 N
 Noah's Ark|b|14|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6 d4 b5 Bb3 Nxd4 Nxd4 exd4 Qxd4 c5 Qd5 Be6 Qc6+ Bd7 Qd5 c4
 Elephant Trap|b|10|d4 d5 c4 e6 Nc3 Nf6 Bg5 Nbd7 cxd5 exd5 Nxd5 Nxd5 Bxd8 Bb4+ Qd2 Bxd2+ Kxd2 Kxd8
 Lasker Trap|b|10|d4 d5 c4 e5 dxe5 d4 e3 Bb4+ Bd2 dxe3 Bxb4 exf2+ Ke2 fxg1=N+
-Englund Trap|b|10|d4 e5 dxe5 Nc6 Nf3 Qe7 Bf4 Qb4+ Bd2 Qxb2 Bc3 Bb4 Qd2 Bxc3 Qxc3 Qc1#
 Kieninger Trap|b|14|d4 Nf6 c4 e5 dxe5 Ng4 Bf4 Nc6 Nf3 Bb4+ Nbd2 Qe7 a3 Ngxe5 axb4 Nd3#
 Siberian Trap|b|16|e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 e6 Bc4 Qc7 O-O Nf6 Qe2 Ng4 h3 Nd4 Nxd4 Qh2#
 Stafford Trap|b|10|e4 e5 Nf3 Nf6 Nxe5 Nc6 Nxc6 dxc6 d3 Bc5 Bg5 Nxe4 Bxd8 Bxf2+ Ke2 Bg4#
 Mortimer Trap|b|8|e4 e5 Nf3 Nc6 Bb5 Nf6 d3 Ne7 Nxe5 c6 Bc4 Qa5+ Nc3 Qxe5
-Petrov Copycat|w|7|e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+
-Caro-Kann Smothered Mate|w|9|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Qe2 Ngf6 Nd6#
 Damiano Trap|w|5|e4 e5 Nf3 f6 Nxe5 fxe5 Qh5+ Ke7 Qxe5+ Kf7 Bc4+
 Magnus Smith Trap|w|15|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 d6 Bc4 g6 Nxc6 bxc6 e5 dxe5 Bxf7+ Kxf7 Qxd8
 Halosar Trap|w|13|d4 d5 e4 dxe4 Nc3 Nf6 f3 exf3 Qxf3 Qxd4 Be3 Qb4 O-O-O Bg4 Nb5
-Owen's Defence Mate|w|5|e4 b6 d4 Bb7 Bd3 f5 exf5 Bxg2 Qh5+ g6 fxg6 Nf6 gxh7+ Nxh5 Bg6#
-Tennison Trap|w|9|Nf3 d5 e4 dxe4 Ng5 Nf6 d3 exd3 Bxd3 h6 Nxf7 Kxf7 Bg6+ Kxg6 Qxd8`.split('\n').map(l=>{const[n,s,c,m]=l.split('|');return{n,s,c:+c,m:m.split(' ')}});
+Owen's Defence Mate|w|5|e4 b6 d4 Bb7 Bd3 f5 exf5 Bxg2 Qh5+ g6 fxg6 Nf6 gxh7+ Nxh5 Bg6#`.split('\n').map(l=>{const[n,s,c,m]=l.split('|');return{n,s,c:+c,m:m.split(' ')}});
 
-function traps(root){root.innerHTML='<h2>Traps</h2><div id="tr"></div>';TR.forEach(t=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<span>${t.n}</span>${tag(t.s.toUpperCase())}`;b.onclick=()=>trap(t);$('#tr').appendChild(b)})}
+function traps(root){root.innerHTML='<h2>Traps</h2><div id="tr"></div>';[...TR].sort((a,b)=>(a.s==='b')-(b.s==='b')||a.n.localeCompare(b.n)).forEach(t=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<span>${t.n}</span>${tag(t.s.toUpperCase())}`;b.onclick=()=>trap(t);$('#tr').appendChild(b)})}
 function trap(t){clear();const my=nav,root=$('main');
  root.innerHTML=`<h2>${t.n}</h2><p id="st"></p><div id="b"></div><div class="row"><button id="rs">Restart</button><button id="h">Hint</button><button id="bk">All traps</button></div><h3>If they dodge it</h3><div id="tr"><p><span class="spin"></span>Stockfish is making counter lines…</p></div>`;
  const g=new Chess();let L=t.m,i=0,last=null,P,run=0;
@@ -768,7 +783,7 @@ function trap(t){clear();const my=nav,root=$('main');
   const add=(name,line,e)=>{const b=document.createElement('button');b.className='item';b.innerHTML=`<span>${name}</span><span class="sm">${e===null?'':ev(e)}</span>${e===null?'':bar(e)}`;b.onclick=()=>{start(line);$('#b').scrollIntoView({behavior:'smooth'})};box.appendChild(b)};
   add('The trap',t.m,null);
   r.map(x=>{const q=new Chess(h.fen()),s=(x.line||[x.uci]).slice(0,8).map(u=>uciMove(q,u)).filter(Boolean).map(m=>m.san);return{s,e:-val(x)}})
-   .filter(x=>x.s.length&&c(x.s[0])!==c(t.m[t.c])).slice(0,3).forEach(x=>add('If they play '+num(t.c,x.s[0]),t.m.slice(0,t.c).concat(x.s),x.e))})()}
+   .filter(x=>x.s.length&&c(x.s[0])!==c(t.m[t.c])).slice(0,3).forEach(x=>add('If they play '+num(t.c,x.s[0]),t.m.slice(0,t.c).concat(x.s),t.s==='w'?x.e:-x.e))})()}
 
 /* ---- sidebar: Menu, Play, Openings, Traps, Puzzles (Repertoire lives inside Openings) ---- */
 const op0=openings;openings=(root,f,q)=>{op0(root,f,q);const b=document.createElement('button');b.textContent='My repertoire';b.onclick=()=>{clear();repertoire($('main'))};root.querySelector('.row').appendChild(b)};

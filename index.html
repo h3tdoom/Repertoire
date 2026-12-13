@@ -451,7 +451,7 @@ async function ana(fen,pv,my){const k=fen+'|'+pv;if(AC.has(k))return AC.get(k);c
    so the branching spreads over the whole opening and not only the first replies. */
 async function build(sp,P,my,prog){
  const us=sp.side,B=4,replay=m=>{const g=new Chess();sp.base.concat(m).forEach(x=>g.move(x,{sloppy:true}));return g};
- let front=[{m:[],e:0,o:[]}],done=[],nodes=0;
+ let front=[{m:[],e:0,o:[]}],done=[],nodes=0,rootE=0;
  for(let lvl=0;lvl<P.depth&&front.length;lvl++){const next=[];
   for(let i=0;i<front.length;i++){const p=front[i],g=replay(p.m);
    if(g.game_over()){done.push(p);continue}
@@ -459,6 +459,7 @@ async function build(sp,P,my,prog){
    nodes++;prog(lvl+1,P.depth,nodes,done.length+next.length+front.length-i);
    if(!r.length){done.push(p);continue}
    const top=val(r[0]),e=g.turn()===us?top:-top;
+   if(lvl===0)rootE=e;if(lvl===0&&P.gate&&e<-250){const x=[];x.root=e;x.bad=true;return x}
    if(p.m.length>=4&&Math.abs(top)>450){done.push({m:p.m,e,o:p.o});continue}
    let cs=[r[0]];
    if(opp){const room=P.max-(done.length+next.length+front.length-i);cs=r.filter(c=>WN(top)-WN(val(c))<=P.thr).slice(0,1+Math.max(0,room))}
@@ -466,7 +467,7 @@ async function build(sp,P,my,prog){
   front=next}
  done.push(...front);
  done.sort((a,b)=>{for(let i=0;i<Math.min(a.o.length,b.o.length);i++)if(a.o[i]!==b.o[i])return a.o[i]-b.o[i];return a.o.length-b.o.length});
- return done.filter(l=>l.m.length).map(l=>({m:l.m,e:l.e}))}
+ const out=done.filter(l=>l.m.length).map(l=>({m:l.m,e:l.e}));out.root=rootE;return out}
 async function study(o,si=0,k=0,vs=null){
  clear();const my=nav,root=$('main'),S=setups(o);let X=spec(o,si,vs);if(!X){vs=null;X=spec(o,si,null)}
  const sp=X.sp,uc=sp.side,flip=uc==='b',key=X.key,tag=X.tag,bp=sp.base.length;
@@ -490,8 +491,9 @@ async function study(o,si=0,k=0,vs=null){
  const g0=new Chess();sp.base.forEach(m=>g0.move(m,{sloppy:true}));draw($('#b'),g0,{flip});
  const fail=()=>{if(my!==nav)return;st('Stockfish could not load, and the best moves need it (it downloads once, then works from cache). Check your connection.<br><small id="why"></small>');$('#why').textContent=report();const b=document.createElement('button');b.textContent='Try again';b.onclick=()=>study(o,si,k,vs);$('#lm').appendChild(b)};
  const prog=(l,t,n,r)=>busy(`Stockfish is building lines… move ${l} of ${t} · ${r} line${r>1?'s':''} so far`);
- let pr=store.get('ln|'+key);
- if(!pr){busy('Stockfish is finding good lines…');try{const r=await build(sp,LV[0],my,prog);if(!r||my!==nav)return;pr={lvl:1,lines:r}}catch(e){return fail()}store.set('ln|'+key,pr)}
+ let pr=store.get('ln|'+key);if(pr&&vs&&pr.root===undefined)pr=null;
+ if(!pr){busy('Stockfish is finding good lines…');try{const r=await build(sp,{...LV[0],gate:!!vs},my,prog);if(!r||my!==nav)return;pr={lvl:1,lines:r,root:r.root,bad:r.bad}}catch(e){return fail()}store.set('ln|'+key,pr)}
+ if(pr.bad){st(`Stockfish says this matchup is already close to lost for you (${ev(pr.root)} from your side), so I did not build lines. These two openings don’t fit well together here. Try another opponent opening.`);return}
  if(!pr.lines.length){st('No continuation here.');return}
  if(vs)regVs(o.n,si,vs);
  if(k>=pr.lines.length)k=0;
@@ -503,7 +505,7 @@ async function study(o,si=0,k=0,vs=null){
   b.onclick=()=>study(o,si,j,vs);ls.appendChild(b)});
  {const cur=ls.children[k];if(cur)ls.scrollTop=Math.max(0,cur.offsetTop-ls.offsetTop-40)}
  const got=pr.lines.filter((l,j)=>dn()[dk(o,si,j,tag)]).length;
- $('#info').textContent=`Stockfish found ${pr.lines.length} good lines. In each one the opponent only plays good moves and you answer with Stockfish’s best. Pick a line, then drag or tap the pieces to play it.`+(got?` Mastered: ${got} of ${pr.lines.length}.`:'');
+ $('#info').textContent=`Stockfish found ${pr.lines.length} good lines. In each one the opponent only plays good moves and you answer with Stockfish’s best. Pick a line, then drag or tap the pieces to play it. The number on the right is from your side (+ is good for you); Lichess always shows White’s view, so the sign flips when you play Black.`+(got?` Mastered: ${got} of ${pr.lines.length}.`:'');
  const more=document.createElement('button');more.textContent=(pr.lvl||1)>=LV.length?'No more lines to find':'Find more lines';more.disabled=(pr.lvl||1)>=LV.length;$('#lm').appendChild(more);
  const extend=async auto=>{const lv=Math.min((pr.lvl||1)+1,LV.length);more.disabled=true;busy('Stockfish is looking for more lines…');
   let r;try{r=await build(sp,LV[lv-1],my,prog)}catch(e){return fail()}if(!r||my!==nav)return;

@@ -435,14 +435,32 @@ const seq=(ply,a)=>a.map((s,i)=>{const p=ply+i;return p%2===0?(p/2+1)+'.'+s:(i==
 const ev=e=>Math.abs(e)>5000?(e>0?'mate':'-mate'):(e>=0?'+':'')+(e/100).toFixed(1);
 /* how big each round of line-finding is: more lines, more moves, a little looser on what counts as good */
 const LV=[{max:10,depth:12,thr:6},{max:18,depth:16,thr:8},{max:26,depth:20,thr:10},{max:36,depth:24,thr:12}];
-/* your opening's moves for your side + the other opening's moves for the opponent's side */
-function mergeSetup(mine,theirs){const g=new Chess(),out=[];for(let p=0;;p++){const src=(p%2?'b':'w')===mine.side?mine.base:theirs.base,m=src[p];if(m===undefined)break;const r=g.move(m,{sloppy:true});if(!r)break;out.push(r.san)}return out}
+/* Stockfish handles the other opening first: the opponent's opening moves are played, and for your side Stockfish uses
+   your opening's moves when they are safe, otherwise its best defence. Your unplayed opening moves are kept in "want"
+   and used later whenever they are good again. */
+const cln=x=>x.replace(/[+#]/g,'');
+function chooseWant(g,r,w,thr){if(!w.length)return null;const top=val(r[0]),L=r.map(c=>{const m=uciMove(g,c.uci);if(m)g.undo();return{c,s:m?cln(m.san):''}});
+ for(const x of w){const f=L.find(y=>y.s===x&&WN(top)-WN(val(y.c))<=thr);if(f)return{c:f.c,w:x}}return null}
+async function prepVs(mine,theirs,my){
+ const g=new Chess(),base=[],want=mine.base.filter((m,i)=>(i%2?'b':'w')===mine.side).map(cln);let last=-1;
+ theirs.base.forEach((m,i)=>{if((i%2?'b':'w')!==mine.side)last=i});
+ for(let p=0;p<=last;p++){
+  if((p%2?'b':'w')!==mine.side){const r=g.move(theirs.base[p],{sloppy:true});if(!r)break;base.push(r.san);continue}
+  if(g.game_over())break;
+  const res=await ana(g.fen(),6,my);if(res===null)return null;if(!res.length)break;
+  const pk=chooseWant(g,res,want,8)||{c:res[0]},m=uciMove(g,pk.c.uci);if(!m)break;base.push(m.san);if(pk.w!==undefined)want.splice(want.indexOf(pk.w),1)}
+ return{base,want}}
 function spec(o,si,vs){const sp0=setups(o)[si];if(!sp0)return null;
- if(!vs)return{sp:sp0,key:o.n+'|'+sp0.side+'|'+sp0.base.join(''),tag:'',vsName:''};
+ if(!vs)return{sp:sp0,key:o.n+'|'+sp0.side+'|'+sp0.base.join(''),tag:'',vsName:'',want:[]};
  const o2=O.find(x=>x.n===vs.n),t=o2&&setups(o2)[vs.si];if(!t||t.side===sp0.side)return null;
- const base=mergeSetup(sp0,t);if(base.length<3)return null;
- const vsName=o2.n+(o2.v.length>1&&t.label!==o2.n?' – '+t.label:'');
- return{sp:{side:sp0.side,base,label:sp0.label+' vs '+vsName},key:o.n+'|'+sp0.side+'|'+sp0.base.join('')+'|vs|'+o2.n+'|'+vs.si,tag:o2.n+'|'+vs.si,vsName}}
+ const vsName=o2.n+(o2.v.length>1&&t.label!==o2.n?' – '+t.label:''),key=o.n+'|'+sp0.side+'|'+sp0.base.join('')+'|vs|'+o2.n+'|'+vs.si,vb=store.get('vb|'+key);
+ return{sp:{side:sp0.side,base:vb?vb.base:[],label:sp0.label+' vs '+vsName},key,tag:o2.n+'|'+vs.si,vsName,t,want:vb?vb.want:[],need:!vb}}
+async function readyVs(o,si,vs,X,my,root){if(!X.need)return X;
+ root.innerHTML=`<h2>${o.n}</h2><p><span class="spin"></span>Stockfish is working out how to meet ${X.vsName} and still reach your opening…</p>`;
+ let r;try{r=await prepVs(setups(o)[si],X.t,my)}catch(e){r=false}
+ if(r===null||my!==nav)return null;
+ if(!r){root.innerHTML=`<h2>${o.n}</h2><p>Stockfish could not load.</p><p class="sm" id="why"></p>`;$('#why').textContent=report();return null}
+ store.set('vb|'+X.key,r);return spec(o,si,vs)}
 const regVs=(n,si,v)=>{const r=store.get('vsreg')||[];if(!r.some(x=>x.o===n&&x.si===si&&x.v.n===v.n&&x.v.si===v.si)){r.push({o:n,si,v});store.set('vsreg',r)}};
 const AC=new Map();
 async function ana(fen,pv,my){const k=fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:12,time:400,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r}
@@ -451,39 +469,41 @@ async function ana(fen,pv,my){const k=fen+'|'+pv;if(AC.has(k))return AC.get(k);c
    so the branching spreads over the whole opening and not only the first replies. */
 async function build(sp,P,my,prog){
  const us=sp.side,B=4,replay=m=>{const g=new Chess();sp.base.concat(m).forEach(x=>g.move(x,{sloppy:true}));return g};
- let front=[{m:[],e:0,o:[]}],done=[],nodes=0,rootE=0;
+ let front=[{m:[],e:0,o:[],w:(P.want||[]).slice()}],done=[],nodes=0,rootE=0;
  for(let lvl=0;lvl<P.depth&&front.length;lvl++){const next=[];
   for(let i=0;i<front.length;i++){const p=front[i],g=replay(p.m);
    if(g.game_over()){done.push(p);continue}
-   const opp=g.turn()!==us,r=await ana(g.fen(),opp?B:1,my);if(r===null)return null;
+   const opp=g.turn()!==us,r=await ana(g.fen(),opp?B:(p.w.length?6:1),my);if(r===null)return null;
    nodes++;prog(lvl+1,P.depth,nodes,done.length+next.length+front.length-i);
    if(!r.length){done.push(p);continue}
    const top=val(r[0]),e=g.turn()===us?top:-top;
    if(lvl===0)rootE=e;if(lvl===0&&P.gate&&e<-250){const x=[];x.root=e;x.bad=true;return x}
    if(p.m.length>=4&&Math.abs(top)>450){done.push({m:p.m,e,o:p.o});continue}
-   let cs=[r[0]];
+   let cs=[r[0]],nw=p.w;
+   if(!opp&&p.w.length){const pk=chooseWant(g,r,p.w,P.thr);if(pk){cs=[pk.c];nw=p.w.filter(x=>x!==pk.w)}}
    if(opp){const room=P.max-(done.length+next.length+front.length-i);cs=r.filter(c=>WN(top)-WN(val(c))<=P.thr).slice(0,1+Math.max(0,room))}
-   cs.forEach((c,ci)=>{const m=uciMove(g,c.uci);g.undo();next.push({m:p.m.concat(m.san),e,o:p.o.concat(ci)})})}
+   cs.forEach((c,ci)=>{const m=uciMove(g,c.uci);g.undo();next.push({m:p.m.concat(m.san),e,o:p.o.concat(ci),w:nw})})}
   front=next}
  done.push(...front);
  done.sort((a,b)=>{for(let i=0;i<Math.min(a.o.length,b.o.length);i++)if(a.o[i]!==b.o[i])return a.o[i]-b.o[i];return a.o.length-b.o.length});
  const out=done.filter(l=>l.m.length).map(l=>({m:l.m,e:l.e}));out.root=rootE;return out}
 async function study(o,si=0,k=0,vs=null){
  clear();const my=nav,root=$('main'),S=setups(o);let X=spec(o,si,vs);if(!X){vs=null;X=spec(o,si,null)}
+ X=await readyVs(o,si,vs,X,my,root);if(!X)return;
  const sp=X.sp,uc=sp.side,flip=uc==='b',key=X.key,tag=X.tag,bp=sp.base.length;
  root.innerHTML=`<h2>${o.n}</h2><div id="card"></div><div class="row" id="sd"></div><div class="row" id="tl"></div><div id="vp"></div><p id="info"></p><div id="ls" class="lines"></div><div class="row" id="lm"></div><p id="st"></p><div id="b"></div><div class="row"><button class="go" id="r" disabled>Restart step</button><button id="h" disabled>Hint</button><button id="nx" disabled>Next line</button></div><p id="mv"></p>`;
  const sv=j=>vs&&S[j].side===sp.side?vs:null;
  if(S.length>6){const e=document.createElement('select');e.setAttribute('aria-label','Variation');S.forEach((x,j)=>{const op=document.createElement('option');op.value=j;op.textContent=x.label;if(j===si)op.selected=true;e.appendChild(op)});e.onchange=()=>study(o,+e.value,0,sv(+e.value));e.style.maxWidth='100%';$('#sd').appendChild(e)}else S.length>1&&S.forEach((s,j)=>{const b=document.createElement('button');b.textContent=s.label;if(j===si)b.className='on';b.onclick=()=>study(o,j,0,sv(j));$('#sd').appendChild(b)});
  !(S.length>1)&&$('#sd').remove();
- $('#card').innerHTML=card(o,si)+(vs?`<div class="card"><p><b>Against:</b> ${X.vsName}</p><p><b>Starting position:</b> ${seq(0,sp.base)}</p><p class="sm" style="margin:2px 0">Your moves come from ${o.n}, the opponent’s from ${X.vsName}. They line up for ${bp} moves, then Stockfish takes over.</p></div>`:'');
+ $('#card').innerHTML=card(o,si)+(vs?`<div class="card"><p><b>Against:</b> ${X.vsName}</p><p><b>Starting position:</b> ${seq(0,sp.base)}</p><p class="sm" style="margin:2px 0">${X.vsName} is played first. Stockfish chose your replies: it uses your ${o.n} moves while they are safe, otherwise the best defence, and goes back to ${o.n} later whenever it can.</p></div>`:'');
  /* tools: play against another opening / make your own moves */
  const tl=$('#tl'),mk=(t,f,c)=>{const b=document.createElement('button');b.textContent=t;if(c)b.className=c;b.onclick=f;tl.appendChild(b);return b};
  mk(vs?'Change opponent opening':'Play it against an opening',()=>{const vp=$('#vp');if(vp.firstChild){vp.innerHTML='';return}
-  const mine=S[si],ops=[];O.forEach(p=>{if(p.n===o.n)return;setups(p).forEach((t,j)=>{if(t.side===mine.side||t.base[0]!==mine.base[0])return;if(mergeSetup(mine,t).length<3)return;ops.push([p,j,t])})});
+  const mine=S[si],ops=[];O.forEach(p=>{if(p.n===o.n)return;setups(p).forEach((t,j)=>{if(t.side===mine.side||t.base[0]!==mine.base[0])return;ops.push([p,j,t])})});
   if(!ops.length){vp.innerHTML='<div class="card"><p>No other opening starts the same way as this one.</p></div>';return}
   vp.innerHTML=`<div class="card"><p><b>Play ${o.n} against…</b></p><div class="row"><select id="vo" style="max-width:100%"></select><button class="go" id="vg">Go</button></div><p class="sm" id="vn"></p></div>`;
   const sel=$('#vo');ops.forEach(([p,j,t],n)=>{const op=document.createElement('option');op.value=n;op.textContent=p.n+(p.v.length>1&&t.label!==p.n?' – '+t.label:'');sel.appendChild(op)});
-  $('#vn').textContent='Stockfish finds every good line for you against the opening you pick. Only openings that start the same way as yours are listed.';
+  $('#vn').textContent='Stockfish plays out that opening, finds how to meet it, and goes back to your opening whenever it is safe. Only openings that start the same way as yours are listed.';
   $('#vg').onclick=()=>{const[p,j]=ops[+sel.value];study(o,si,0,{n:p.n,si:j})}});
  if(vs)mk('Back to normal lines',()=>study(o,si,0,null));
  mk('Try your own moves',()=>explore(o,si,vs));
@@ -491,24 +511,24 @@ async function study(o,si=0,k=0,vs=null){
  const g0=new Chess();sp.base.forEach(m=>g0.move(m,{sloppy:true}));draw($('#b'),g0,{flip});
  const fail=()=>{if(my!==nav)return;st('Stockfish could not load, and the best moves need it (it downloads once, then works from cache). Check your connection.<br><small id="why"></small>');$('#why').textContent=report();const b=document.createElement('button');b.textContent='Try again';b.onclick=()=>study(o,si,k,vs);$('#lm').appendChild(b)};
  const prog=(l,t,n,r)=>busy(`Stockfish is building lines… move ${l} of ${t} · ${r} line${r>1?'s':''} so far`);
- let pr=store.get('ln|'+key);if(pr&&vs&&pr.root===undefined)pr=null;
- if(!pr){busy('Stockfish is finding good lines…');try{const r=await build(sp,{...LV[0],gate:!!vs},my,prog);if(!r||my!==nav)return;pr={lvl:1,lines:r,root:r.root,bad:r.bad}}catch(e){return fail()}store.set('ln|'+key,pr)}
+ let pr=store.get('ln|'+key);if(pr&&vs&&(pr.bad||pr.v!==3))pr=null;
+ if(!pr){busy('Stockfish is finding good lines…');try{const r=await build(sp,{...LV[0],want:X.want},my,prog);if(!r||my!==nav)return;pr={lvl:1,lines:r,root:r.root,v:3}}catch(e){return fail()}store.set('ln|'+key,pr)}
  if(pr.bad){st(`Stockfish says this matchup is already close to lost for you (${ev(pr.root)} from your side), so I did not build lines. These two openings don’t fit well together here. Try another opponent opening.`);return}
  if(!pr.lines.length){st('No continuation here.');return}
  if(vs)regVs(o.n,si,vs);
  if(k>=pr.lines.length)k=0;
  st('');
  const dn=()=>store.get('done')||{},ls=$('#ls');
- pr.lines.forEach((l,j)=>{let c=0;if(j){const a=pr.lines[j-1].m;while(c<a.length&&c<l.m.length&&a[c]===l.m[c])c++}c=Math.min(c,l.m.length-1);
+ const used={};pr.lines.forEach((l,j)=>{let c=0;if(j){const a=pr.lines[j-1].m;while(c<a.length&&c<l.m.length&&a[c]===l.m[c])c++}c=Math.min(c,l.m.length-1);let nm='Variation “'+num(bp+c,l.m[c])+'”';used[nm]=(used[nm]||0)+1;if(used[nm]>1)nm+=' ('+used[nm]+')';
   const b=document.createElement('button');b.className='item'+(j===k?' on':'');
-  b.innerHTML=`<span class="ln">${dn()[dk(o,si,j,tag)]?'✓ ':''}${j+1}. ${c?'… ':''}${seq(bp+c,l.m.slice(c,c+6))}${l.m.length>c+6?' …':''}</span><span class="sm">${ev(l.e||0)}</span>`;
+  b.innerHTML=`<span class="ln">${dn()[dk(o,si,j,tag)]?'✓ ':''}${nm}</span><span class="sm">${ev(l.e||0)}</span>`;
   b.onclick=()=>study(o,si,j,vs);ls.appendChild(b)});
  {const cur=ls.children[k];if(cur)ls.scrollTop=Math.max(0,cur.offsetTop-ls.offsetTop-40)}
  const got=pr.lines.filter((l,j)=>dn()[dk(o,si,j,tag)]).length;
  $('#info').textContent=`Stockfish found ${pr.lines.length} good lines. In each one the opponent only plays good moves and you answer with Stockfish’s best. Pick a line, then drag or tap the pieces to play it. The number on the right is from your side (+ is good for you); Lichess always shows White’s view, so the sign flips when you play Black.`+(got?` Mastered: ${got} of ${pr.lines.length}.`:'');
  const more=document.createElement('button');more.textContent=(pr.lvl||1)>=LV.length?'No more lines to find':'Find more lines';more.disabled=(pr.lvl||1)>=LV.length;$('#lm').appendChild(more);
  const extend=async auto=>{const lv=Math.min((pr.lvl||1)+1,LV.length);more.disabled=true;busy('Stockfish is looking for more lines…');
-  let r;try{r=await build(sp,LV[lv-1],my,prog)}catch(e){return fail()}if(!r||my!==nav)return;
+  let r;try{r=await build(sp,{...LV[lv-1],want:X.want},my,prog)}catch(e){return fail()}if(!r||my!==nav)return;
   const d=store.get('done')||{},rep=new Set();let first=-1;
   r.forEach(l=>{const s=l.m.join(' ');if(pr.lines.some(x=>{const t=x.m.join(' ');return t===s||t.startsWith(s+' ')}))return;
    const e=pr.lines.findIndex((x,j)=>!rep.has(j)&&s.startsWith(x.m.join(' ')+' '));
@@ -552,6 +572,7 @@ function pvText(fen,line,n){const g=new Chess(fen);let no=+fen.split(' ')[5]||1;
 function evalText(top,turn){if(top.mate!==undefined){const w=(top.mate>0)===(turn==='w');return (w?'White':'Black')+' mates in '+Math.abs(top.mate)}const w=turn==='w'?top.cp:-top.cp;return (w>=0?'+':'')+(w/100).toFixed(1)+(w>30?' (White is better)':w<-30?' (Black is better)':' (about equal)')}
 async function explore(o,si,vs){
  clear();const my=nav,root=$('main');let X=spec(o,si,vs);if(!X){vs=null;X=spec(o,si,null)}
+ X=await readyVs(o,si,vs,X,my,root);if(!X)return;
  const sp=X.sp,flip=sp.side==='b';
  root.innerHTML=`<h2>${o.n}${vs?' vs '+X.vsName:''}: your own moves</h2><p>Move the pieces for either side. Stockfish rates each move and shows the best line from the new position.</p><div id="b"></div><div class="row"><button id="un">Undo</button><button id="rs">Reset</button><button id="bm" disabled>Play best move</button><button id="bl" disabled>Play best line</button><button id="bk">Back to lines</button></div><div id="fb"></div>`;
  const g=new Chess();sp.base.forEach(m=>g.move(m,{sloppy:true}));const start=g.fen();

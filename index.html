@@ -276,11 +276,15 @@ async function accOf(moves){const out=[];for(const x of moves){const a=await An.
 /* a game against the engine */
 function match(root,color,elo,onEnd,label,calib,train,bk){
  clear();const g=new Chess(),mine=[];let over=false,last=null,fxDone=false,P;
- root.innerHTML='';const v=el(`<h2>${label}</h2><p id="st"></p><p id="op" class="sm" style="margin:0"></p><p id="bk" class="sm" style="margin:0"></p><div id="b"></div><div id="fb"></div><div class="row"><button id="end"></button><button id="rs">Resign</button></div><p id="note"></p>`);root.appendChild(v);
+ root.innerHTML='';const v=el(`<h2>${label}</h2><p id="st"></p><p id="op" class="sm" style="margin:0"></p><p id="bk" class="sm" style="margin:0"></p><div id="mat" style="display:flex;align-items:center;min-height:26px;margin:4px 0"></div><div id="b"></div><div id="mat2" style="display:flex;align-items:center;min-height:26px;margin:4px 0"></div><div id="fb"></div><div class="row"><button id="end"></button><button id="rs">Resign</button></div><p id="note"></p>`);root.appendChild(v);
  const st=v.querySelector('#st'),end=v.querySelector('#end'),box=v.querySelector('#b'),eng=engine(elo,s=>v.querySelector('#note').textContent=s,calib);
  const info=()=>({flip:color==='b',last,mate:fxDone&&g.in_checkmate()?kingSq(g):null,check:g.in_check()&&!g.in_checkmate()?kingSq(g):null});
  const update=()=>{over=g.game_over();st.textContent=over?(g.in_checkmate()?(g.turn()===color?'Checkmate. Stockfish wins.':'Checkmate. You win!'):'Draw.'):(g.turn()===color?'Your move':'Stockfish is thinking… (you can premove)')+(g.in_check()?' · Check!':'');
   if(onEnd){end.textContent=over?'Continue':`Stop and rate me (after 8 moves: ${mine.length}/8)`;end.disabled=!over&&mine.length<8}else end.textContent='New game'};
+ const mat=()=>{const MV={p:1,n:3,b:3,r:5,q:9},ST={p:8,n:2,b:2,r:2,q:1},cnt={w:{},b:{}},val={w:0,b:0};
+ g.board().forEach(r=>r.forEach(x=>{if(x&&x.type!=='k'){cnt[x.color][x.type]=(cnt[x.color][x.type]||0)+1;val[x.color]+=MV[x.type]}}));
+ const row=by=>{const of=by==='w'?'b':'w';let h='';'pnbrq'.split('').forEach(t=>{const n=Math.max(0,ST[t]-(cnt[of][t]||0));for(let i=0;i<n;i++)h+=`<span class="p ${of}${t.toUpperCase()}" style="position:static;display:inline-block;width:24px;height:24px;margin-right:-9px;vertical-align:middle"></span>`});const d=val[by]-val[of];return h+(d>0?`<span style="margin-left:16px;color:var(--mut);font-weight:600">+${d}</span>`:'')};
+ v.querySelector('#mat').innerHTML=row(color==='w'?'b':'w');v.querySelector('#mat2').innerHTML=row(color)};
  const cs=x=>x.replace(/[+#]/g,''),sfc=color==='w'?'b':'w',left=bk?bk.sp.base.filter((m,i)=>(i%2===0)===(sfc==='w')).map(cs):[],total=left.length;
  const bkst=()=>{if(bk)v.querySelector('#bk').textContent=`Stockfish plan: ${bk.o.n}${bk.o.v.length>1?' – '+bk.sp.label:''} (${total-left.length} of ${total} opening moves played${left.length?'':', opening complete, now freestyle'})`};
  /* Stockfish follows its opening moves in any order it can, but sometimes plays its own move first and finishes the opening later */
@@ -296,7 +300,7 @@ function match(root,color,elo,onEnd,label,calib,train,bk){
    const C={'Best move':'#3a9a5a','Good move':'#6aa84f','Inaccuracy':'#c9a227','Mistake':'#e08a2e','Blunder':'#c0392b'}[j.cls];
    f.innerHTML=`<div class="card"><p><b>${num(r.ply-1,r.san)}</b> <b style="color:${C}">${j.cls}</b></p>${j.why?`<p>${j.why}</p>`:''}${j.bad?`<p>Better: <b>${j.best.san}</b></p><div id="fbb" style="max-width:200px"></div>`:''}</div>`;
    if(j.bad)draw(f.querySelector('#fbb'),new Chess(r.before),{flip:color==='b',last:{from:j.best.from,to:j.best.to}})})};
- const apply=m=>{const f=g.fen(),r=g.move(m);if(!r)return;r.before=f;r.ply=g.history().length;last=r;if(r.color===color)mine.push(r);update();v.querySelector('#op').textContent='Opening: '+opName(detect(g.history()));if(train&&r.color===color)review(r,g.fen());
+ const apply=m=>{const f=g.fen(),r=g.move(m);if(!r)return;r.before=f;r.ply=g.history().length;last=r;if(r.color===color)mine.push(r);update();v.querySelector('#op').textContent='Opening: '+opName(detect(g.history()));mat();if(train&&r.color===color)review(r,g.fen());
   if(calib&&calib.adj&&r.color===color&&mine.length===4){calib.adj=false;accOf(mine.slice(0,4)).then(a=>{if(a===null||!v.isConnected)return;const nl=a<70?3:5;calib.l=nl;eng.level(nl);const h=v.querySelector('h2');if(h)h.textContent=h.textContent.replace(/level \d+/,'level '+nl)})}P.paint({anim:m.drag?null:r});
   if(g.in_checkmate()){later(()=>mateFx(box,g,color==='b'),m.drag?200:450);later(()=>{fxDone=true},2000)}
   else if(!over&&g.turn()!==color)sfMove();
@@ -304,7 +308,7 @@ function match(root,color,elo,onEnd,label,calib,train,bk){
  P=playable(box,g,info,()=>!over&&g.turn()===color,apply,{color,on:()=>!over});
  end.onclick=()=>onEnd?onEnd(mine,over&&g.in_checkmate()?(g.turn()===color?-1:1):0,!over,detect(g.history())):shell();
  const rs=v.querySelector('#rs');if(onEnd)rs.onclick=()=>onEnd(mine,-1,false,detect(g.history()));else rs.remove();
- update();bkst();if(g.turn()!==color)sfMove()}
+ update();bkst();mat();if(g.turn()!==color)sfMove()}
 
 /* ---------- openings ---------- */
 /* name, who you play, setup moves (the defining moves of the opening). After the setup every move you play is Stockfish's best;

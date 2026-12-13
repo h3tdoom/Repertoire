@@ -491,7 +491,7 @@ async function study(o,si=0,k=0,vs=null){
  clear();const my=nav,root=$('main'),S=setups(o);let X=spec(o,si,vs);if(!X){vs=null;X=spec(o,si,null)}
  X=await readyVs(o,si,vs,X,my,root);if(!X)return;
  const sp=X.sp,uc=sp.side,flip=uc==='b',key=X.key,tag=X.tag,bp=sp.base.length;
- root.innerHTML=`<h2>${o.n}</h2><div id="card"></div><div class="row" id="sd"></div><div class="row" id="tl"></div><div id="vp"></div><p id="info"></p><div id="ls" class="lines"></div><div class="row" id="lm"></div><p id="st"></p><div id="b"></div><div class="row"><button class="go" id="r" disabled>Restart step</button><button id="h" disabled>Hint</button><button id="nx" disabled>Next line</button></div><p id="mv"></p>`;
+ root.innerHTML=`<h2>${o.n}</h2><div id="card"></div><div class="row" id="sd"></div><div class="row" id="tl"></div><div id="vp"></div><p id="info"></p><div id="ls" class="lines"></div><div class="row" id="lm"></div><p id="st"></p><div id="b"></div><div class="row"><button class="go" id="r" disabled>Restart step</button><button id="h" disabled>Hint</button><button id="nx" disabled>Next line</button></div><div class="row"><button id="gd"></button></div><div id="mg"></div><p id="mv"></p>`;
  const sv=j=>vs&&S[j].side===sp.side?vs:null;
  if(S.length>6){const e=document.createElement('select');e.setAttribute('aria-label','Variation');S.forEach((x,j)=>{const op=document.createElement('option');op.value=j;op.textContent=x.label;if(j===si)op.selected=true;e.appendChild(op)});e.onchange=()=>study(o,+e.value,0,sv(+e.value));e.style.maxWidth='100%';$('#sd').appendChild(e)}else S.length>1&&S.forEach((s,j)=>{const b=document.createElement('button');b.textContent=s.label;if(j===si)b.className='on';b.onclick=()=>study(o,j,0,sv(j));$('#sd').appendChild(b)});
  !(S.length>1)&&$('#sd').remove();
@@ -546,8 +546,8 @@ async function study(o,si=0,k=0,vs=null){
  const info=()=>({flip,last,check:g.in_check()&&!g.in_checkmate()?kingSq(g):null});
  const clean=x=>x.replace(/[+#]/g,'');
  const stop=()=>{timers.forEach(clearTimeout);timers=[]};
- const step=anim=>{last=g.move(L[idx],{sloppy:true});idx++;P.paint({anim:anim?last:null})};
- const seek=n=>{g.reset();idx=0;last=null;while(idx<n){last=g.move(L[idx],{sloppy:true});idx++}P.reset();P.paint()};
+ const step=anim=>{last=g.move(L[idx],{sloppy:true});idx++;P.paint({anim:anim?last:null});moveGuide($('#mg'),g,my,GUIDE)};
+ const seek=n=>{g.reset();idx=0;last=null;while(idx<n){last=g.move(L[idx],{sloppy:true});idx++}P.reset();P.paint();moveGuide($('#mg'),g,my,GUIDE)};
  const hint=()=>{const m=g.moves({verbose:true}).find(x=>clean(x.san)===clean(L[idx]));if(m)P.paint({hint:m.from})};
  const NAMES=['Step 1 of 4: play the moves I tell you.','Step 2 of 4: first half.','Step 3 of 4: second half.','Step 4 of 4: the whole line.'];
  const prompt=()=>{if(stage===0){st(NAMES[0]+' Play <b>'+L[idx]+'</b>.');hint()}else st(stage===4?'Fix your mistakes: play the right move. '+queue.length+' left.':NAMES[stage]+' Your move, from memory.')};
@@ -563,6 +563,7 @@ async function study(o,si=0,k=0,vs=null){
  $('#r').onclick=()=>{if(stage===4){stop();fix()}else begin(stage)};
  $('#h').onclick=()=>{if(mode==='you'){if(stage>0&&stage<4)wrong.add(idx);st('Play <b>'+L[idx]+'</b>.');hint()}};
  $('#nx').onclick=()=>study(o,si,(k+1)%pr.lines.length,vs);
+ const gl=()=>$('#gd').textContent=GUIDE?'Hide move guide':'Show move guide';gl();$('#gd').onclick=()=>{GUIDE=!GUIDE;gl();moveGuide($('#mg'),g,my,GUIDE)};
  begin(0)}
 
 /* your own moves: play either side, Stockfish rates each move and shows the best line */
@@ -662,8 +663,6 @@ user.done?shell():askName();
 `b|Paris Defence|e4 e5 Nf3 Nc6 Bc4 d6
 w|Greco Attack|e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Nc3 Nxe4 O-O
 b|Duras Gambit|e4 f5
-w|Alien Gambit|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7
-w|Martian Gambit|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng5 Bg6 N1f3 h6 Ne6
 w|Cochrane Gambit|e4 e5 Nf3 Nf6 Nxe5 d6 Nxf7
 b|Stafford Gambit|e4 e5 Nf3 Nf6 Nxe5 Nc6
 b|Traxler Counterattack|e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Bc5
@@ -684,7 +683,7 @@ w|Grob Attack|g4 d5 Bg2`.split('\n').forEach(l=>{const[s,n,m]=l.split('|');if(!O
 /* group variations under their family; White families first, then Black, A-Z */
 `Italian Game:Paris Defence,Greco Attack,Giuoco Piano,Evans Gambit,Fried Liver Attack,Max Lange Attack
 Sicilian Defence:Accelerated Dragon,Rossolimo Attack,Moscow Variation,Wing Gambit
-Caro-Kann:Fantasy Caro-Kann,Alien Gambit,Martian Gambit,Panov-Botvinnik Attack
+Caro-Kann:Fantasy Caro-Kann,Panov-Botvinnik Attack
 French Defence:Fort Knox French
 Queen's Gambit Declined:Tarrasch Defence,Baltic Defence
 Ruy Lopez:Schliemann Defence,Berlin Defence,Marshall Attack
@@ -698,6 +697,57 @@ Four Knights:Halloween Gambit
 Benoni:Czech Benoni`.split('\n').forEach(l=>{const[p,kids]=l.split(':'),P=O.find(o=>o.n===p);if(!P)return;
  kids.split(',').forEach(k=>{const i=O.findIndex(o=>o.n===k);if(i<0)return;O[i].v.forEach(v=>P.v.push({n:O[i].v.length>1?k+' – '+v.n:k,m:v.m,s:v.s}));O.splice(i,1)})});
 {const i=O.findIndex(o=>o.n==='From Gambit');if(i>=0)O.splice(i,1)} /* already inside Bird's Opening */
+/* extra lines: gambit accepted / declined and exchange variations (common moves only); invalid ones are skipped */
+`Italian Game|Evans Gambit – Declined (…Bb6)|w|e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bb6
+Italian Game|Evans Gambit – Lasker Defence|w|e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 d6 Qb3 Qd7
+Ruy Lopez|Open Variation (…Nxe4)|w|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Nxe4 d4 b5 Bb3 d5 dxe5 Be6
+Ruy Lopez|Exchange – Accepted (…dxc6)|w|e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O f6 d4 exd4 Nxd4 c5 Nb3 Qxd1 Rxd1
+Scotch Game|Scotch Gambit – Bc5 and e5|w|e4 e5 Nf3 Nc6 d4 exd4 Bc4 Bc5 c3 Nf6 e5 d5
+Scotch Game|Mieses Variation (exchange on c6)|w|e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5 Qe7 Qe2 Nd5 c4
+Scotch Game|Classical (…Bc5)|w|e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5
+Scotch Game|Göring Gambit – Declined (…d5)|w|e4 e5 Nf3 Nc6 d4 exd4 c3 d5 exd5 Qxd5 cxd4
+Four Knights|Scotch Four Knights|w|e4 e5 Nf3 Nc6 Nc3 Nf6 d4 exd4 Nxd4 Bb4 Nxc6 bxc6 Bd3 d5 exd5 cxd5 O-O O-O Bg5 c6
+Four Knights|Halloween Gambit – Accepted|w|e4 e5 Nf3 Nc6 Nc3 Nf6 Nxe5 Nxe5 d4 Ng6 e5 Ng8
+Vienna Game|Vienna Gambit – Accepted (…exf4)|w|e4 e5 Nc3 Nf6 f4 exf4 e5 Qe7 Qe2 Ng8 Nf3
+Vienna Game|Vienna Gambit – Declined (…d5)|w|e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3 f5 exf6 Bxf6
+Danish Gambit|Danish – Both Pawns Accepted|w|e4 e5 d4 exd4 c3 dxc3 Bc4 cxb2 Bxb2 d5 Bxd5 Nf6 Bxf7+ Kxf7 Qxd8 Bb4+ Qd2 Bxd2+ Nxd2
+Danish Gambit|Danish – Declined (…d5)|w|e4 e5 d4 exd4 c3 d5 exd5 Qxd5 cxd4 Nc6 Nf3 Bg4
+King's Gambit|Kieseritzky Gambit|w|e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6
+King's Gambit|Bishop's Gambit|w|e4 e5 f4 exf4 Bc4 Qh4+ Kf1 Bc5 Nf3 Qh5
+King's Gambit|Falkbeer – 4.d3 line|b|e4 e5 f4 d5 exd5 e4 d3 Nf6 dxe4 Nxe4 Nf3 Bc5 Qe2 Bf5 Nc3 Qe7
+Sicilian Defence|Najdorf – Be2 main line|b|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2 e5 Nb3 Be7 O-O O-O Be3 Be6
+Sicilian Defence|Sveshnikov – Main line|b|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6 Bg5 a6 Na3 b5 Nd5 Be7 Bxf6 Bxf6 c3 O-O Nc2
+Sicilian Defence|Smith-Morra – Declined (…Nf6)|w|e4 c5 d4 cxd4 c3 Nf6 e5 Nd5 Nf3 Nc6 cxd4 d6
+Sicilian Defence|Alapin – Exchange (…d5)|w|e4 c5 c3 d5 exd5 Qxd5 d4 Nf6 Nf3 e6 Be2 Nc6 O-O Be7
+French Defence|Winawer – Exchange on c3|b|e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3 Ne7
+French Defence|Tarrasch – Open (…c5)|b|e4 e6 d4 d5 Nd2 Nf6 e5 Nfd7 Bd3 c5 c3 Nc6 Ne2 cxd4 cxd4 f6 exf6 Nxf6
+French Defence|Rubinstein (…dxe4)|b|e4 e6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Nf3 Ngf6 Nxf6+ Nxf6
+Caro-Kann|Classical – Main (Ng3, h4)|b|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7 Bd3 Bxd3 Qxd3 e6
+Scandinavian|Main – Qd6|b|e4 d5 exd5 Qxd5 Nc3 Qd6 d4 Nf6 Nf3 a6
+Scandinavian|Modern – Nxd5|b|e4 d5 exd5 Nf6 d4 Nxd5 Nf3 g6 c4 Nb6 Nc3 Bg7
+Alekhine's Defence|Exchange Variation|b|e4 Nf6 e5 Nd5 d4 d6 exd6 cxd6 Nf3 g6 Bc4 Nb6 Bb3 Bg7
+Alekhine's Defence|Modern Variation|b|e4 Nf6 e5 Nd5 d4 d6 Nf3 Bg4 Be2 e6 O-O Be7 h3 Bh5 c4 Nb6
+Petrov Defence|Classical|b|e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3 Nc6 O-O Be7 c4 Nb4 Be2 O-O Nc3 Bf5
+Philidor Defence|Exchange (…exd4)|b|e4 e5 Nf3 d6 d4 exd4 Nxd4 Nf6 Nc3 Be7 Be2 O-O O-O
+Two Knights Defence|Polerio Defence (…Na5)|b|e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Be2 h6 Nf3 e4 Ne5 Bd6
+Queen's Gambit|Queen's Gambit Accepted – Classical|w|d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5 O-O a6
+Queen's Gambit|Exchange Variation|w|d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5 c6 e3 Be7 Bd3 Nbd7
+Slav Defence|Slav Accepted (…dxc4)|b|d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3 e6 Bxc4 Bb4 O-O Nbd7
+Blackmar-Diemer Gambit|Euwe Defence – Accepted|w|d4 d5 e4 dxe4 Nc3 Nf6 f3 exf3 Nxf3 Bg4 h3 Bxf3 Qxf3 e6
+Bird's Opening|From's Gambit – Accepted (exd6)|w|f4 e5 fxe5 d6 exd6 Bxd6 Nf3 g5 g3 g4 Nh4 Ne7
+Trompowsky|Bxf6 Qxf6 (…e6)|w|d4 Nf6 Bg5 e6 e4 h6 Bxf6 Qxf6 Nc3 d6 Nf3 Nd7
+Indian Defences|King's Indian – Exchange (dxe5)|b|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 dxe5 dxe5 Qxd8 Rxd8 Bg5 Re8
+Indian Defences|King's Indian – Mar del Plata|b|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7 Ne1 Nd7 Be3 f5 f3 f4 Bf2 g5
+Indian Defences|Nimzo-Indian – Classical, Qxc3|b|d4 Nf6 c4 e6 Nc3 Bb4 Qc2 O-O a3 Bxc3+ Qxc3 b6 Bg5 Bb7
+Grünfeld|Exchange – Rb1 line|b|d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7 Nf3 c5 Rb1 O-O Be2 cxd4 cxd4 Qa5+ Bd2 Qxa2 O-O Bg4
+Benko Gambit|Fianchetto – Accepted|b|d4 Nf6 c4 c5 d5 b5 cxb5 a6 bxa6 Bxa6 Nc3 d6 e4 Bxf1 Kxf1 g6 g3 Bg7 Kg2 O-O
+Benoni|Modern – Classical (e4)|b|d4 Nf6 c4 c5 d5 e6 Nc3 exd5 cxd5 d6 e4 g6 Nf3 Bg7 Be2 O-O O-O Re8`.split('\n').forEach(l=>{const[p,n,s,m]=l.split('|'),mv=m.split(' '),P=O.find(o=>o.n===p);if(!P)return;
+ try{const c=new Chess();if(!mv.every(x=>c.move(x,{sloppy:true})))return}catch(e){return}
+ if(P.v.some(v=>v.m.join(' ')===m))return;P.v.push({n,m:mv,s})});
+/* Alien Gambit is its own opening (created by Witty Alien); Martian Gambit is a variation of it */
+O.push({n:'Alien Gambit',t:'W',vs:[],v:[{n:'Main',s:'w',m:'e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7'.split(' ')},{n:'Martian Gambit',s:'w',m:'e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng5 Bg6 N1f3 h6 Ne6'.split(' ')}]});
+INV['Alien Gambit']='Witty Alien (also created the Martian Gambit)';
+DESC['Alien Gambit']='Created by Witty Alien. It starts like the Caro-Kann Classical (1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4) but it is its own opening: White heads for a quick knight sacrifice on f7. The Martian Gambit is a variation of it: after 4...Bf5 the knight goes to g5 and then sacrifices on e6.';
 O.forEach(o=>o.t=o.v[0].s.toUpperCase());
 O.sort((a,b)=>(a.t==='B')-(b.t==='B')||a.n.localeCompare(b.n));
 
@@ -705,6 +755,150 @@ O.sort((a,b)=>(a.t==='B')-(b.t==='B')||a.n.localeCompare(b.n));
 const sg=store.get,ss=store.set,K=k=>/^(ln\||vb\||done$)/.test(k)?'full|'+k:k;
 store.get=k=>sg(K(k));store.set=(k,v)=>ss(K(k),v);
 ana=async(fen,pv,my)=>{const k=fen+'|'+pv;if(AC.has(k))return AC.get(k);const r=await An.run(fen,{depth:18,time:900,pv});if(r===null||my!==nav)return null;if(r===false)throw 0;if(r.length)AC.set(k,r);return r};
+
+/* ---- move guide: Stockfish's 4 best moves (with reasons) and the 4 most played moves (with usage %) ---- */
+const POPT=`|e4 44,d4 34,Nf3 9,c4 5
+e4|c5 33,e5 27,e6 12,c6 8
+d4|Nf6 50,d5 28,e6 5,f5 3
+Nf3|Nf6 38,d5 30,c5 10,g6 5
+c4|Nf6 30,e5 22,c5 14,e6 10
+e4 e5|Nf3 78,Nc3 6,Bc4 5,f4 4
+e4 e5 Nf3|Nc6 83,Nf6 8,d6 5,d5 1
+e4 e5 Nf3 Nc6|Bb5 50,Bc4 28,d4 12,Nc3 7
+e4 e5 Nf3 Nc6 Bb5|a6 58,Nf6 22,Bc5 6,f5 4
+e4 e5 Nf3 Nc6 Bb5 a6|Ba4 78,Bxc6 15,Bc4 2
+e4 e5 Nf3 Nc6 Bb5 a6 Ba4|Nf6 88,d6 5,b5 3,Bc5 3
+e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6|O-O 80,d3 8,Qe2 4,d4 3
+e4 e5 Nf3 Nc6 Bc4|Nf6 45,Bc5 43,Be7 4,f5 2
+e4 e5 Nf3 Nc6 Bc4 Bc5|c3 38,b4 22,d3 18,O-O 10
+e4 e5 Nf3 Nc6 Bc4 Bc5 c3|Nf6 82,d6 8,Qe7 4
+e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6|d3 42,d4 38,b4 6,O-O 5
+e4 e5 Nf3 Nc6 Bc4 Bc5 b4|Bxb4 75,Bb6 17,Bd4 3
+e4 e5 Nf3 Nc6 Bc4 Nf6|Ng5 30,d3 25,Nc3 22,d4 13
+e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5|Nxd5 68,Na5 28
+e4 e5 Nf3 Nc6 d4|exd4 90,Nf6 3,d6 3
+e4 e5 Nf3 Nc6 d4 exd4|Nxd4 72,Bc4 17,c3 6,Nc3 3
+e4 e5 Nf3 Nc6 d4 exd4 Nxd4|Nf6 42,Bc5 40,Qh4 10,Qf6 4
+e4 e5 Nf3 Nc6 Nc3|Nf6 80,Bc5 8,g6 4,d6 3
+e4 e5 Nf3 Nc6 Nc3 Nf6|Bb5 58,d4 28,Bc4 7,g3 5
+e4 e5 Nf3 Nc6 c3|Nf6 55,d5 36,d6 3
+e4 e5 Nc3|Nf6 62,Nc6 25,Bc5 5,d6 3
+e4 e5 Nc3 Nf6|Bc4 38,f4 30,g3 17,Nf3 8
+e4 e5 Nc3 Nf6 f4|d5 52,exf4 38,Nc6 5,d6 2
+e4 e5 f4|exf4 68,Bc5 12,d5 11,Nf6 3
+e4 e5 f4 exf4|Nf3 65,Bc4 25,Nc3 4,h4 2
+e4 e5 d4|exd4 90,d6 5,Nc6 3,Nf6 2
+e4 e5 d4 exd4|Nf3 38,c3 34,Qxd4 18,Bc4 6
+e4 e5 Bc4|Nf6 50,Nc6 24,Bc5 10,c6 6
+e4 e5 Bc4 Nf6|d3 40,Nc3 24,d4 18,Nf3 12
+e4 e5 Nf3 Nf6|Nxe5 62,Nc3 18,d4 11,Bc4 7
+e4 e5 Nf3 Nf6 Nxe5|d6 88,Nxe4 6,Nc6 3,Qe7 2
+e4 e5 Nf3 Nf6 Nxe5 d6|Nf3 80,Nc4 12,Nxf7 2
+e4 e5 Nf3 Nf6 Nxe5 d6 Nf3|Nxe4 93
+e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4|d4 60,Qe2 15,Nc3 13,Bd3 5
+e4 e5 Nf3 d6|d4 70,Bc4 16,Nc3 6,Bb5 3
+e4 e5 Nf3 d6 d4|Nf6 60,exd4 32,Bg4 4,Nd7 2
+e4 d5|exd5 90,Nc3 5,e5 2,d3 1
+e4 d5 exd5|Qxd5 56,Nf6 40,c6 3
+e4 d5 exd5 Qxd5|Nc3 74,Nf3 10,d4 9,c4 4
+e4 d5 exd5 Qxd5 Nc3|Qa5 62,Qd6 20,Qd8 12,Qe5 2
+e4 c6|d4 66,Nc3 10,Nf3 8,c4 6
+e4 c6 d4|d5 97
+e4 c6 d4 d5|Nc3 45,e5 26,exd5 14,f3 8
+e4 c6 d4 d5 Nc3|dxe4 90,g6 4,e6 2,Nf6 2
+e4 c6 d4 d5 Nc3 dxe4|Nxe4 93
+e4 c6 d4 d5 Nc3 dxe4 Nxe4|Bf5 50,Nd7 22,Nf6 20
+e4 c6 d4 d5 e5|Bf5 78,c5 9,Nd7 3
+e4 c6 d4 d5 exd5 cxd5|c4 40,Bd3 28,Nc3 18,Nf3 10
+e4 e6|d4 72,d3 8,Nf3 7,Qe2 3
+e4 e6 d4 d5|Nc3 44,Nd2 28,e5 18,exd5 8
+e4 e6 d4 d5 Nc3|Nf6 50,Bb4 37,dxe4 8,Be7 3
+e4 e6 d4 d5 Nc3 Bb4|e5 65,a3 15,Bd2 8,exd5 6
+e4 e6 d4 d5 e5|c5 90
+e4 e6 d4 d5 e5 c5|c3 55,Nf3 20,Qg4 10,dxc5 8
+e4 e6 d4 d5 Nd2|Nf6 40,c5 40,Nc6 8,Be7 5
+e4 c5|Nf3 78,Nc3 8,c3 7,d4 3
+e4 c5 Nf3|d6 38,Nc6 32,e6 22,g6 3
+e4 c5 Nf3 d6|d4 82,Bb5 8,c3 3,Nc3 3
+e4 c5 Nf3 Nc6|d4 50,Bb5 35,Nc3 6,c3 3
+e4 c5 Nf3 e6|d4 75,c3 8,d3 6,Nc3 5
+e4 c5 Nf3 d6 d4 cxd4 Nxd4|Nf6 92,Nc6 3,g6 3,a6 2
+e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3|a6 46,g6 22,Nc6 14,e6 14
+e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6|Be3 24,Bg5 23,Be2 18,f4 7
+e4 c5 Nf3 e6 d4 cxd4 Nxd4|Nc6 42,a6 30,Nf6 22,Bc5 4
+e4 c5 Nf3 Nc6 d4 cxd4 Nxd4|Nf6 78,g6 14,e6 5,d6 3
+e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3|d6 55,e5 30,e6 7
+e4 c5 c3|Nf6 46,d5 30,e6 12,Nc6 5
+e4 c5 d4 cxd4|Nf3 66,c3 24,Qxd4 4,Bc4 3
+e4 c5 d4 cxd4 c3|dxc3 55,Nf6 30,d3 7,d5 4
+d4 d5|c4 42,Nf3 26,Bf4 14,Nc3 8
+d4 d5 c4|e6 40,c6 28,dxc4 20,Nf6 3
+d4 d5 c4 e6|Nc3 55,Nf3 36,cxd5 4
+d4 d5 c4 e6 Nc3|Nf6 78,Be7 10,c6 6,c5 3
+d4 d5 c4 c6|Nf3 60,Nc3 25,e3 7,cxd5 5
+d4 d5 c4 c6 Nf3|Nf6 90,dxc4 4,e6 3
+d4 d5 c4 c6 Nf3 Nf6|Nc3 82,e3 8,cxd5 5,Qc2 3
+d4 d5 c4 c6 Nf3 Nf6 Nc3|e6 50,dxc4 45
+d4 d5 c4 dxc4|Nf3 52,e3 22,e4 12,Qa4 3
+d4 d5 c4 dxc4 Nf3|Nf6 80,a6 8,e6 5,c5 3
+d4 d5 Nf3|Nf6 72,e6 9,c5 7,Bf5 4
+d4 d5 Bf4|Nf6 52,c5 22,e6 12,Bf5 6
+d4 d5 Bf4 Nf6|e3 50,Nf3 40,Nc3 4
+d4 d5 Bf4 Nf6 e3|e6 55,c5 25,Bf5 8
+d4 Nf6|c4 64,Nf3 22,Bg5 6,Bf4 4
+d4 Nf6 c4|e6 48,g6 32,c5 8,e5 4
+d4 Nf6 c4 e6|Nc3 55,Nf3 36,g3 6
+d4 Nf6 c4 e6 Nc3|Bb4 70,d5 20,c5 4
+d4 Nf6 c4 e6 Nc3 Bb4|e3 38,Qc2 24,a3 15,f3 10
+d4 Nf6 c4 g6|Nc3 78,Nf3 16,g3 3
+d4 Nf6 c4 g6 Nc3|Bg7 58,d5 38
+d4 Nf6 c4 g6 Nc3 Bg7 e4|d6 92
+d4 Nf6 c4 g6 Nc3 Bg7 e4 d6|Nf3 40,f3 22,Be2 14,h3 7
+d4 Nf6 c4 g6 Nc3 d5|cxd5 40,Nf3 30,Bg5 11,Bf4 6
+e4 d6|d4 75,Nc3 8,Nf3 7,f4 3
+e4 d6 d4|Nf6 88,g6 6,Nd7 2,e5 2
+e4 d6 d4 Nf6|Nc3 82,f3 6,Bd3 5
+e4 d6 d4 Nf6 Nc3|g6 80,c6 6,e5 4,e6 3
+e4 g6|d4 62,Nc3 14,Nf3 10,c4 5
+e4 Nf6|e5 52,Nc3 28,d3 8,Bd3 3
+e4 Nf6 e5|Nd5 94
+e4 Nf6 e5 Nd5|d4 60,c4 28,Bc4 6,Nc3 4
+e4 Nf6 e5 Nd5 d4|d6 90,g6 5
+e4 Nf6 e5 Nd5 d4 d6|Nf3 40,c4 36,exd6 12,Bc4 4
+c4 e5|Nc3 45,g3 25,Nf3 20,d3 4
+c4 Nf6|Nc3 50,Nf3 28,g3 12,d4 5
+c4 c5|Nf3 52,Nc3 32,g3 8,e3 3
+Nf3 d5|d4 38,c4 28,g3 20,b3 5
+Nf3 Nf6|c4 40,g3 25,d4 18,b3 7
+Nf3 d5 c4|e6 40,d4 30,c6 12,dxc4 10
+f4|d5 40,Nf6 25,e5 12,g6 6
+b3|e5 55,d5 18,Nf6 14,c5 5
+g3|d5 40,e5 24,Nf6 20,c5 8`;
+let POPM=null;const pkey=g=>g.fen().split(' ').slice(0,2).join(' ');
+function popOf(g){if(!POPM){POPM={};POPT.split('\n').forEach(l=>{const[a,b]=l.split('|'),c=new Chess();if(a&&!a.split(' ').every(x=>c.move(x,{sloppy:true})))return;POPM[pkey(c)]=b.split(',').map(x=>{const[m,p]=x.split(' ');return[m,+p]})})}
+ const r=POPM[pkey(g)];if(!r)return null;const ok=g.moves().map(x=>x.replace(/[+#]/g,''));return r.filter(x=>ok.includes(x[0])).slice(0,4)}
+function whyMove(g,c,top){const h=new Chess(g.fen()),m=uciMove(h,c.uci);if(!m)return null;const R=[];
+ if(h.in_checkmate())R.push('Checkmate.');else if(c.mate>0)R.push(`Forces checkmate in ${c.mate}.`);
+ if(m.captured)R.push(`Captures the ${PN[m.captured]} on ${m.to}.`);
+ if(/[kq]/.test(m.flags))R.push('Castles, tucking the king away and bringing the rook into play.');
+ if(m.san.includes('+')&&!h.in_checkmate())R.push('Gives check.');
+ if(m.piece==='p'&&['d4','e4','d5','e5'].includes(m.to)&&!m.captured)R.push('Takes space in the centre.');
+ if((m.piece==='n'||m.piece==='b')&&m.from[1]===(m.color==='w'?'1':'8')&&g.history().length<24)R.push(`Develops the ${PN[m.piece]} to ${m.to}.`);
+ if(!h.in_check()){const f=h.fen().split(' ');f[1]=f[1]==='w'?'b':'w';f[3]='-';try{const t=new Chess(f.join(' ')).moves({verbose:true}).find(x=>x.captured&&V[x.captured]>=3&&V[x.captured]>V[x.piece]);if(t)R.push(`Threatens the ${PN[t.captured]} on ${t.to}.`)}catch(e){}}
+ if(!R.length)R.push('A flexible, sound move that keeps the position healthy.');
+ const loss=WN(val(top))-WN(val(c));
+ return{san:m.san,txt:R.slice(0,2).join(' ')+(loss<1?'':loss<3?' Almost as good as the best move.':loss<8?' Slightly weaker than the best move.':' Clearly weaker than the best move.'),
+  ev:ev((g.turn()==='w'?1:-1)*val(c)),line:seq(g.history().length,(()=>{const q=new Chess(g.fen()),o=[];for(const u of (c.line||[]).slice(0,5)){const x=uciMove(q,u);if(!x)break;o.push(x.san)}return o})())}}
+window.GUIDE=true;
+window.moveGuide=function(el,g,my,on){if(!el)return;clearTimeout(el._t);if(!on){el.innerHTML='';el.dataset.k='';return}
+ const fen=g.fen(),pop=popOf(g);el.dataset.k=fen;
+ const popH=`<div class="mg pop"><h3>4 most played moves</h3>`+(pop&&pop.length?pop.map(([m,p])=>`<div class="pr"><i style="width:${p}%"></i><span>${m}</span><b>≈ ${p}%</b></div>`).join('')+'<p class="sm">Approximate share of games from stored statistics, not live data.</p>':'<p class="sm">No usage statistics are stored for this position.</p>')+'</div>';
+ const bestH=x=>`<div class="mg best"><h3>Stockfish’s 4 best moves</h3>${x}</div>`;
+ el.innerHTML=bestH('<p class="sm"><span class="spin"></span>Analysing…</p>')+popH;if(g.game_over()){el.innerHTML=popH;return}
+ el._t=setTimeout(async()=>{let r;try{r=await ana(fen,4,my)}catch(e){r=false}if(r===null||el.dataset.k!==fen)return;
+  const x=!r?'<p class="sm">Stockfish could not load.</p>':r.map((c,i)=>{const w=whyMove(g,c,r[0]);return w?`<div class="bm"><b>${i+1}. ${w.san}</b><span class="tag">${w.ev}</span><p>${w.txt}</p><p class="sm">Line: ${w.line}</p></div>`:''}).join('');
+  el.innerHTML=bestH(x)+popH},450)};
+document.head.appendChild(Object.assign(document.createElement('style'),{textContent:'.mg{margin:10px 0;border-radius:10px;padding:8px 12px}.mg h3{margin:.1em 0 .4em;font-size:16px}.mg.best{border:2px solid var(--acc);background:var(--card)}.mg.pop{border:1px dashed var(--line);background:transparent}.bm{padding:6px 0;border-top:1px solid var(--line)}.bm:first-of-type{border-top:0}.bm p{margin:2px 0}.bm .tag{margin-left:8px}.pr{position:relative;display:flex;justify-content:space-between;gap:8px;padding:4px 8px;margin:4px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden}.pr i{position:absolute;left:0;top:0;bottom:0;background:var(--acc);opacity:.2}.pr span,.pr b{position:relative}'}));
 
 const bar=cp=>`<div class="evb" title="${ev(cp)}"><i style="width:${Math.max(3,Math.min(97,WN(cp)))}%"></i></div>`;
 

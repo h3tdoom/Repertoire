@@ -1267,15 +1267,28 @@ function learn(o,vi){clear();const my=nav,root=$('main');
   if(!out.length)(popOf(h,8)||[]).forEach(x=>out.push(x[0]));
   if(out.length<8)(await ask(h.fen(),8)).forEach(x=>{const s=san(h.fen(),x.uci);if(s&&out.length<8&&!out.some(y=>y.replace(/[+#]/g,'')===s.replace(/[+#]/g,'')))out.push(s)});
   return out}
- async function extend(h,n){const ms=[];for(let k=0;k<n&&!h.game_over();k++){let s;if(h.turn()!==us&&k<n-1){s=(popOf(h,1)||[])[0]?.[0]}if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}if(!s||!h.move(s,{sloppy:true}))break;ms.push(s)}return ms}
+ /* the opening's own moves, in order: what your lines should keep building */
+ const planLine=NAMED[V.n]?.ls.find(x=>x.name!=='Advance'),PLAN=planLine?planLine.pre.concat(planLine.ms):base;
+ async function ours(h,plan){const fen=h.fen(),bare=m=>m.replace(/[+#]/g,''),mine=us==='w'?0:1;
+  const r=await ask(fen,4);if(!r[0])return;const best=val(r[0]),done=h.history().map(bare);
+  const uci=m=>m.from+m.to+(m.promotion||'');
+  /* 1. the next opening move that is still safe */
+  for(const w of plan.filter((m,j)=>j%2===mine&&!done.includes(bare(m)))){const c=new Chess(fen),m=c.move(w,{sloppy:true});if(!m)continue;
+   const top=r.find(x=>x.uci===uci(m));let v;if(top)v=val(top);else{const after=await ask(c.fen(),1);if(!after[0])continue;v=-val(after[0])}
+   if(best-v<=80)return m.san}
+  /* 2. otherwise, among near-equal moves: castle, develop, take the centre */
+  const rank=x=>{const m=uciMove(new Chess(fen),x.uci);if(!m)return -1;return /[kq]/.test(m.flags)?3:/[nb]/.test(m.piece)&&/[18]/.test(m.from[1])?2:m.piece==='p'&&/[cde][45]/.test(m.to)?1:0};
+  const good=r.filter(x=>best-val(x)<=35).sort((x,y)=>rank(y)-rank(x));return san(fen,(good[0]||r[0]).uci)}
+ async function extend(h,n,plan=PLAN,sf){const ms=[];for(let k=0;k<n&&!h.game_over();k++){let s;
+   if(h.turn()===us)s=await ours(h,plan);else{if(!sf&&k<n-1)s=(popOf(h,1)||[])[0]?.[0];if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}}
+   if(my!==nav)throw 0;if(!s||!h.move(s,{sloppy:true}))break;ms.push(s)}return ms}
  const cache={};
  async function lines(mid){const key=mid?'m':'o';if(cache[key])return cache[key];const out=[],bare=m=>m.replace(/[+#]/g,'');
   const stop=()=>{if(my!==nav)throw 0};
   if(!mid){
    /* named lines first (accepted, declined, exchange, advance, pawn block) */
    for(const x of NAMED[V.n]?.ls||[]){if(x.name!=='Advance'){out.push(x);continue}
-    st('Stockfish is building the Advance line…');const h=play(x.pre.concat(x.ms[0])),ms=[x.ms[0]],e=await engineUp();if(!e)throw 0;
-    while(ms.length<12&&!h.game_over()){const r=await runOn(e,h.fen(),22,1500,1);stop();const m=r[0]&&san(h.fen(),r[0].uci);if(!m||!h.move(m,{sloppy:true}))break;ms.push(m)}
+    st('Stockfish is building the Advance line…');const h=play(x.pre.concat(x.ms[0])),ms=[x.ms[0],...await extend(h,11,x.pre.concat(x.ms),true)];
     out.push({name:x.name,pre:x.pre,ms})}
    /* opponent moves that interfere while the structure is still being built */
    const spots=[];for(let j=0;j<base.length;j++){const h=play(base.slice(0,j));if(h.turn()===us)continue;st('Looking for moves that can interrupt your structure…');

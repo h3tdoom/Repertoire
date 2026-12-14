@@ -222,14 +222,14 @@ function engine(elo,status,calib){
   if(S.uci){sf.post('setoption name UCI_LimitStrength value true');sf.post('setoption name UCI_Elo value '+S.uci)}
   sf.post('ucinewgame')});
  const reply=m=>{clearTimeout(t);const f=cb;cb=null;if(!f||dead)return;const wait=Math.max(0,450-(Date.now()-t0));later(()=>f(m),wait)};
- sf.onmsg=s=>{if(s.startsWith('bestmove')){const u=s.split(' ')[1];if(u&&u!=='(none)')reply({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'})}};
+ sf.onmsg=s=>{if(s.startsWith('bestmove')){const u=s.split(' ')[1];if(u&&u!=='(none)'&&cb){const mm={from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'};let ok=false;try{ok=!!new Chess(fen).move(mm)}catch(e){}if(ok)reply(mm)}}};
  const api={move(f,f2){fen=f;cb=f2;t0=Date.now();
   if(Math.random()<S.blunder){later(()=>reply(randomMove(f)),300+Math.random()*500);return}
   sf.ready.then(ok=>{if(dead||!cb)return;
    if(!ok){reply(backup(fen));return}
    sf.post('position fen '+fen);sf.post('go depth '+S.depth+' movetime '+S.time);
    t=setTimeout(()=>reply(backup(fen)),30000)})},
-  level(l){S=strength(l);if(ready)sf.post('setoption name Skill Level value '+S.skill)},kill(){dead=true;clearTimeout(t);sf.kill()}};
+  level(l){S=strength(l);if(ready)sf.post('setoption name Skill Level value '+S.skill)},cancel(){cb=null;clearTimeout(t);if(ready)sf.post('stop')},kill(){dead=true;clearTimeout(t);sf.kill()}};
  engines.push(api);return api}
 
 /* analysis worker used to find the best moves for opening lines */
@@ -282,7 +282,7 @@ async function accOf(moves){const out=[];for(const x of moves){const a=await An.
 /* a game against the engine */
 function match(root,color,elo,onEnd,label,calib,train,bk){
  clear();const g=new Chess(),mine=[];let over=false,last=null,fxDone=false,P;
- root.innerHTML='';const v=el(`<h2>${label}</h2><p id="st"></p><p id="op" class="sm" style="margin:0"></p><p id="bk" class="sm" style="margin:0"></p><div id="mat" style="display:flex;align-items:center;min-height:26px;margin:4px 0"></div><div id="b"></div><div id="mat2" style="display:flex;align-items:center;min-height:26px;margin:4px 0"></div><div id="fb"></div><div class="row"><button id="end"></button><button id="rs">Resign</button></div><p id="note"></p>`);root.appendChild(v);
+ root.innerHTML='';const v=el(`<h2>${label}</h2><p id="st"></p><p id="op" class="sm" style="margin:0"></p><p id="bk" class="sm" style="margin:0"></p><p id="evl" class="sm" style="margin:0;font-weight:600"></p><div id="mat" style="display:flex;align-items:center;min-height:26px;margin:4px 0"></div><div id="bw" style="display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;max-width:520px"><div id="evb" title="Advantage bar"><i></i></div><div id="b"></div></div><div id="mat2" style="display:flex;align-items:center;min-height:26px;margin:4px 0"></div><div id="fb"></div><div class="row"><button id="end"></button><button id="undo">Undo</button><button id="rs">Resign</button></div><p id="note"></p>`);root.appendChild(v);
  const st=v.querySelector('#st'),end=v.querySelector('#end'),box=v.querySelector('#b'),eng=engine(elo,s=>v.querySelector('#note').textContent=s,calib);
  const info=()=>({flip:color==='b',last,mate:fxDone&&g.in_checkmate()?kingSq(g):null,check:g.in_check()&&!g.in_checkmate()?kingSq(g):null});
  const update=()=>{over=g.game_over();st.textContent=over?(g.in_checkmate()?(g.turn()===color?'Checkmate. Stockfish wins.':'Checkmate. You win!'):'Draw.'):(g.turn()===color?'Your move':'Stockfish is thinking… (you can premove)')+(g.in_check()?' · Check!':'');
@@ -291,6 +291,12 @@ function match(root,color,elo,onEnd,label,calib,train,bk){
  g.board().forEach(r=>r.forEach(x=>{if(x&&x.type!=='k'){cnt[x.color][x.type]=(cnt[x.color][x.type]||0)+1;val[x.color]+=MV[x.type]}}));
  const row=by=>{const of=by==='w'?'b':'w';let h='';'pnbrq'.split('').forEach(t=>{const n=Math.max(0,ST[t]-(cnt[of][t]||0));for(let i=0;i<n;i++)h+=`<span class="p ${of}${t.toUpperCase()}" style="position:static;display:inline-block;width:24px;height:24px;margin-right:-9px;vertical-align:middle"></span>`});const d=val[by]-val[of];return h+(d>0?`<span style="margin-left:16px;color:var(--mut);font-weight:600">+${d}</span>`:'')};
  v.querySelector('#mat').innerHTML=row(color==='w'?'b':'w');v.querySelector('#mat2').innerHTML=row(color)};
+ /* advantage bar: + means White is winning, - means Black is winning */
+ let tok=0,evTok=0;const lefts=[],showEv=!onEnd&&!calib;
+ const setEv=cp=>{const big=Math.abs(cp)>=9000,w=big?(cp>0?100:0):WN(cp),i=v.querySelector('#evb i');if(i)i.style.height=w+'%';
+  const l=v.querySelector('#evl');if(l)l.textContent='Advantage: '+(big?(cp>0?'+M (White mates)':'-M (Black mates)'):(cp>0?'+':cp<0?'-':'')+(Math.abs(cp)/100).toFixed(1))+'  ·  + White is winning, - Black is winning'};
+ const evalNow=async()=>{if(!showEv)return;const k=++evTok;if(g.in_checkmate())return setEv(g.turn()==='w'?-1e4:1e4);if(g.game_over())return setEv(0);
+  const r=await An.run(g.fen(),{depth:10,time:350});if(k!==evTok||!r||!r.length||!v.isConnected)return;const c=val(r[0]);setEv(g.turn()==='w'?c:-c)};
  const cs=x=>x.replace(/[+#]/g,''),sfc=color==='w'?'b':'w',left=bk?bk.sp.base.filter((m,i)=>(i%2===0)===(sfc==='w')).map(cs):[],total=left.length;
  const bkst=()=>{if(bk)v.querySelector('#bk').textContent=`Stockfish plan: ${bk.o.n}${bk.o.v.length>1?' – '+bk.sp.label:''} (${total-left.length} of ${total} opening moves played${left.length?'':', opening complete, now freestyle'})`};
  /* Stockfish follows its opening moves in any order it can, but sometimes plays its own move first and finishes the opening later */
@@ -298,15 +304,15 @@ function match(root,color,elo,onEnd,label,calib,train,bk){
   const r=await An.run(g.fen(),{depth:10,time:400,pv:8});if(r===null)return undefined;if(!r)return null;
   const top=val(r[0]),good=ok.filter(m=>{const c=r.find(x=>x.uci.slice(0,4)===m.from+m.to);return c&&top-val(c)<=70}).sort((a,b)=>left.indexOf(cs(a.san))-left.indexOf(cs(b.san)));
   if(!good.length)return null;const m=good[0];left.splice(left.indexOf(cs(m.san)),1);return{from:m.from,to:m.to,promotion:m.promotion||'q'}};
- const sfMove=()=>{if(!bk||!left.length){bkst();return eng.move(g.fen(),apply)}const t0=Date.now();
-  pickBook().then(m=>{if(!v.isConnected||over||g.turn()===color||m===undefined)return;bkst();
-   if(m)later(()=>{if(!over&&g.turn()!==color)apply(m)},Math.max(0,500-(Date.now()-t0)));else eng.move(g.fen(),apply)})};
+ const sfMove=()=>{const tk=tok,ap=m=>{if(tk===tok)apply(m)};if(!bk||!left.length){bkst();return eng.move(g.fen(),ap)}const t0=Date.now();
+  pickBook().then(m=>{if(tk!==tok||!v.isConnected||over||g.turn()===color||m===undefined)return;bkst();
+   if(m)later(()=>{if(tk===tok&&!over&&g.turn()!==color)apply(m)},Math.max(0,500-(Date.now()-t0)));else eng.move(g.fen(),ap)})};
  const review=(r,af)=>{const fb=v.querySelector('#fb');fb.innerHTML='<div class="card"><span class="spin"></span>Checking your move…</div>';
   judge(r,af).then(j=>{const f=v.querySelector('#fb');if(!f||!v.isConnected)return;if(!j){f.innerHTML='';return}
    const C={'Best move':'#3a9a5a','Good move':'#6aa84f','Inaccuracy':'#c9a227','Mistake':'#e08a2e','Blunder':'#c0392b'}[j.cls];
    f.innerHTML=`<div class="card"><p><b>${num(r.ply-1,r.san)}</b> <b style="color:${C}">${j.cls}</b></p>${j.why?`<p>${j.why}</p>`:''}${j.bad?`<p>Better: <b>${j.best.san}</b></p><div id="fbb" style="max-width:200px"></div>`:''}</div>`;
    if(j.bad)draw(f.querySelector('#fbb'),new Chess(r.before),{flip:color==='b',last:{from:j.best.from,to:j.best.to}})})};
- const apply=m=>{const f=g.fen(),r=g.move(m);if(!r)return;r.before=f;r.ply=g.history().length;last=r;if(r.color===color)mine.push(r);update();v.querySelector('#op').textContent='Opening: '+opName(detect(g.history()));mat();if(train&&r.color===color)review(r,g.fen());
+ const apply=m=>{const f=g.fen(),r=g.move(m);if(!r)return;lefts[g.history().length]=left.slice();evalNow();r.before=f;r.ply=g.history().length;last=r;if(r.color===color)mine.push(r);update();v.querySelector('#op').textContent='Opening: '+opName(detect(g.history()));mat();if(train&&r.color===color)review(r,g.fen());
   if(calib&&calib.adj&&r.color===color&&mine.length===4){calib.adj=false;accOf(mine.slice(0,4)).then(a=>{if(a===null||!v.isConnected)return;const nl=a<70?3:5;calib.l=nl;eng.level(nl);const h=v.querySelector('h2');if(h)h.textContent=h.textContent.replace(/level \d+/,'level '+nl)})}P.paint({anim:m.drag?null:r});
   if(g.in_checkmate()){later(()=>mateFx(box,g,color==='b'),m.drag?200:450);later(()=>{fxDone=true},2000)}
   else if(!over&&g.turn()!==color)sfMove();
@@ -314,6 +320,17 @@ function match(root,color,elo,onEnd,label,calib,train,bk){
  P=playable(box,g,info,()=>!over&&g.turn()===color,apply,{color,on:()=>!over});
  end.onclick=()=>onEnd?onEnd(mine,over&&g.in_checkmate()?(g.turn()===color?-1:1):0,!over,detect(g.history())):shell();
  const rs=v.querySelector('#rs');if(onEnd)rs.onclick=()=>onEnd(mine,-1,false,detect(g.history()));else rs.remove();
+ if(!showEv){v.querySelector('#evb').remove();v.querySelector('#evl').remove();v.querySelector('#bw').style.gridTemplateColumns='minmax(0,1fr)'}else v.querySelector('#evb').classList.toggle('fl',color==='b');
+ const un=v.querySelector('#undo');
+ if(onEnd||calib)un.remove();else un.onclick=()=>{const n=g.turn()===color?2:1;if(g.history().length<n)return;
+  tok++;eng.cancel();
+  for(let i=0;i<n;i++){const u=g.undo();if(u&&u.color===color)mine.pop()}
+  const L=g.history().length,rl=(lefts[L]||lefts[0]||[]).slice();left.splice(0,left.length,...rl);
+  const hv=g.history({verbose:true});last=hv.length?hv[hv.length-1]:null;fxDone=false;over=false;
+  v.querySelector('#fb').innerHTML='';const an=v.querySelector('#an');if(an)an.remove();
+  P.reset();update();v.querySelector('#op').textContent='Opening: '+opName(detect(g.history()));bkst();mat();P.paint();evalNow();
+  if(g.turn()!==color)sfMove()};
+ lefts[0]=left.slice();setEv(0);evalNow();
  update();bkst();mat();if(g.turn()!==color)sfMove()}
 
 /* ---------- openings ---------- */
@@ -1215,8 +1232,8 @@ Ruy Lopez Defense|Closed=e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O
 VAR.split('\n').forEach(l=>{const p=l.split('|');if(l[0]==='+'){const side=p[0][1];O.push({n:p[1],w:p[2]&&'',t:side.toUpperCase(),vs:[],v:[{n:p[1],s:side,m:p[3].split(' ')}]});return}
  const o=O.find(x=>x.n===p[0]),side=o.v[0].s;o.v=p[1].split(';').map(x=>{const[n,m]=x.split('=');return{n,s:side,m:m.split(' ')}})});
 const NAMED={};
-`Caro-Kann Defense|e4 c6 d4 d5|Exchange=exd5 cxd5 c3 Nc6 Nf3 Bg4 Be2 e6 O-O Bd6 Bg5 Qc7 Re1 Nge7|Advance=e5 Bf5 Nf3 e6 Be2 c5 Be3 Nd7 O-O Ne7 c4 dxc4
-French Defense|e4 e6 d4 d5|Exchange=exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O|Advance=e5 c5 c3 Nc6 Nf3 Qb6 a3 c4 Nbd2 Na5
+`Caro-Kann Defense|e4 c6 d4 d5|Structure=Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7 Bd3 Bxd3 Qxd3 e6 Bf4 Ngf6 O-O Be7|Exchange=exd5 cxd5 c3 Nc6 Nf3 Bg4 Be2 e6 O-O Bd6 Bg5 Qc7 Re1 Nge7|Advance=e5 Bf5 Nf3 e6 Be2 c5 Be3 Nd7 O-O Ne7 c4 dxc4
+French Defense|e4 e6 d4 d5|Structure=Nc3 Nf6 Bg5 Be7 e5 Nfd7 Bxe7 Qxe7 f4 O-O Nf3 c5 Qd2 Nc6 O-O-O a6|Exchange=exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O|Advance=e5 c5 c3 Nc6 Nf3 Qb6 a3 c4 Nbd2 Na5
 Queen’s Gambit|d4 d5 c4|Accepted=dxc4 e3 Nf6 Bxc4 e6 Nf3 c5 O-O a6|Declined=e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3
 King’s Gambit|e4 e5 f4|Accepted=exf4 Nf3 g5 h4 g4 Ne5|Declined=Bc5 Nf3 d6 Nc3 Nf6 Bc4
 Danish Gambit|e4 e5 d4 exd4 c3|Accepted=dxc3 Bc4 cxb2 Bxb2 d5 Bxd5 Nf6|Declined=d5 exd5 Qxd5 cxd4 Nc6 Nf3
@@ -1240,6 +1257,7 @@ function learn(o,vi){clear();const my=nav,root=$('main');
  if(vi===undefined&&o.v.length>1){root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back to openings">‹</button><div><h2>${o.n}</h2><small>Choose one of ${o.v.length} variations</small></div></header><div class="vl"></div>`;$('#bk0').onclick=()=>shell('Openings');
   o.v.forEach((v,j)=>{const b=document.createElement('button');b.innerHTML=`<div class="mini"><div></div></div><span class="vt"><b>${v.n}</b><small>${v.m.slice(0,7).map((m,k)=>(k%2?'':k/2+1+'. ')+m).join(' ')}</small><em>Start lesson</em></span><span class="go2" aria-hidden="true">›</span>`;$('.vl').appendChild(b);draw(b.firstChild.firstChild,play(v.m),{flip:v.s==='b'});b.onclick=()=>learn(o,j)});return}
  const V=o.v[vi||0],us=V.s;let base=V.m,w=null,eng;user.last=o.n;save();
+ {const N=NAMED[V.n],f=N?.c&&(N.ls.find(x=>x.name==='Structure')||N.ls.find(x=>x.name!=='Advance'));if(f)base=f.pre.concat(f.ms)}
  root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back">‹</button><div><h2>${V.n}</h2><small>${o.n}, you play ${us==='w'?'White':'Black'}</small></div></header><div class="seg" id="tabs"></div><div class="chips" id="ls"></div><div class="coach"><span class="av">♞</span><p id="st" aria-live="polite"></p></div><div id="b"></div><div class="prog"><i id="pr"></i></div><div class="acts"><button id="hn">💡<span>Hint</span></button><button id="rs">↺<span>Restart</span></button><button id="nl" class="go">▶<span>Next</span></button></div>`;
  $('#bk0').onclick=()=>o.v.length>1?learn(o):shell('Openings');
  const st=(t,bad)=>{if(my===nav){$('#st').textContent=t;$('.coach').classList.toggle('bad',!!bad)}};
@@ -1260,7 +1278,7 @@ function learn(o,vi){clear();const my=nav,root=$('main');
  const run=(pre,ms)=>{start=pre.slice();line=ms;miss=new Set();phase(0)};
  $('#nl').onclick=()=>{if(i<end)return;if(!tab)return show(1);if(ph<3||(ph===3&&miss.size))return;const n=$('#ls .on')?.nextElementSibling;n?n.click():tab===1?show(2):learn(o)};
  const engineUp=async()=>{if(!eng){const e=spawn();engines.push(e);eng=e.ready.then(ok=>ok?e:null)}return eng};
- let q=Promise.resolve();const ask=(fen,pv)=>{const r=q.then(async()=>{const e=await engineUp();if(!e||my!==nav)throw 0;return runOn(e,fen,16,800,pv)});q=r.catch(()=>{});return r};
+ let q=Promise.resolve();const ask=(fen,pv,d,t)=>{const r=q.then(async()=>{const e=await engineUp();if(!e||my!==nav)throw 0;return runOn(e,fen,d||14,t||500,pv)});q=r.catch(()=>{});return r};
  const san=(f,u)=>uciMove(new Chess(f),u)?.san;
  async function replies(h){const out=[];
   if(user.lt)try{const r=await fetch('https://explorer.lichess.ovh/lichess?speeds=blitz,rapid,classical&moves=8&topGames=0&recentGames=0&fen='+encodeURIComponent(h.fen()),{headers:{Authorization:'Bearer '+user.lt}});if(r.ok)(await r.json()).moves.forEach(m=>out.push(m.san))}catch(e){}
@@ -1268,9 +1286,10 @@ function learn(o,vi){clear();const my=nav,root=$('main');
   if(out.length<8)(await ask(h.fen(),8)).forEach(x=>{const s=san(h.fen(),x.uci);if(s&&out.length<8&&!out.some(y=>y.replace(/[+#]/g,'')===s.replace(/[+#]/g,'')))out.push(s)});
   return out}
  /* the opening's own moves, in order: what your lines should keep building */
- const planLine=NAMED[V.n]?.ls.find(x=>x.name!=='Advance'),PLAN=planLine?planLine.pre.concat(planLine.ms):base;
+ const planLine=NAMED[V.n]?.ls.find(x=>x.name==='Structure')||NAMED[V.n]?.ls.find(x=>x.name!=='Advance');let PLAN=planLine?planLine.pre.concat(planLine.ms):base;
+ let edge=0;
  async function ours(h,plan){const fen=h.fen(),bare=m=>m.replace(/[+#]/g,''),mine=us==='w'?0:1;
-  const r=await ask(fen,4);if(!r[0])return;const best=val(r[0]),done=h.history().map(bare);
+  const r=await ask(fen,4);if(!r[0])return;edge=val(r[0]);const best=val(r[0]),done=h.history().filter((x,i)=>i%2===mine).map(bare);
   const uci=m=>m.from+m.to+(m.promotion||'');
   /* 1. the next opening move that is still safe */
   for(const w of plan.filter((m,j)=>j%2===mine&&!done.includes(bare(m)))){const c=new Chess(fen),m=c.move(w,{sloppy:true});if(!m)continue;
@@ -1279,40 +1298,66 @@ function learn(o,vi){clear();const my=nav,root=$('main');
   /* 2. otherwise, among near-equal moves: castle, develop, take the centre */
   const rank=x=>{const m=uciMove(new Chess(fen),x.uci);if(!m)return -1;return /[kq]/.test(m.flags)?3:/[nb]/.test(m.piece)&&/[18]/.test(m.from[1])?2:m.piece==='p'&&/[cde][45]/.test(m.to)?1:0};
   const good=r.filter(x=>best-val(x)<=35).sort((x,y)=>rank(y)-rank(x));return san(fen,(good[0]||r[0]).uci)}
- async function extend(h,n,plan=PLAN,sf){const ms=[];for(let k=0;k<n&&!h.game_over();k++){let s;
-   if(h.turn()===us)s=await ours(h,plan);else{if(!sf&&k<n-1)s=(popOf(h,1)||[])[0]?.[0];if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}}
-   if(my!==nav)throw 0;if(!s||!h.move(s,{sloppy:true}))break;ms.push(s)}return ms}
+ async function extend(h,n,plan=PLAN,sf,min,goal=120){const ms=[];let made=0;edge=-9999;for(let k=0;k<n&&!h.game_over();k++){let s;
+   if(h.turn()===us)s=await ours(h,plan);else{if(!sf&&k<n-1){s=(popOf(h,1)||[])[0]?.[0];if(s&&!new Chess(h.fen()).move(s,{sloppy:true}))s=null}if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}}
+   if(my!==nav)throw 0;if(!s||!h.move(s,{sloppy:true}))break;ms.push(s);
+   /* a line only ends once you have made at least "min" moves AND you stand clearly better (or the cap is reached) */
+   if(min&&h.turn()!==us&&++made>=min&&edge>=goal)break}
+  return ms}
+ const fmt=c=>c==null?'':Math.abs(c)>=9000?(c>0?'mate':'-mate'):(c>0?'+':c<0?'-':'')+(Math.abs(c)/100).toFixed(1);
+ async function quick(h,m){const c=new Chess(h.fen());if(!c.move(m,{sloppy:true}))return null;const r=await ask(c.fen(),1,12,300);return r[0]?(c.turn()===us?1:-1)*val(r[0]):null}
+ async function evalFor(h){const r=await ask(h.fen(),1,12,300);return r[0]?(h.turn()===us?1:-1)*val(r[0]):null}
+ /* the structure is finished when you have castled and brought out your knights and bishops */
+ const sdone=h=>{const mv=h.history({verbose:true}).filter(m=>m.color===us),home=us==='w'?['b1','g1','c1','f1']:['b8','g8','c8','f8'];
+  const off=home.every(q=>{const p=h.get(q);return !(p&&p.color===us&&(p.type==='n'||p.type==='b'))});
+  return mv.length>=16||(mv.length>=7&&off&&mv.some(m=>m.piece==='k'))};
+ async function fin(b){const h=play(b),add=[];
+  for(let q=0;q<26&&!h.game_over()&&!sdone(h);q++){let s;
+   if(h.turn()===us)s=await ours(h,PLAN);
+   else{s=(popOf(h,1)||[])[0]?.[0];if(s&&!new Chess(h.fen()).move(s,{sloppy:true}))s=null;if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}}
+   if(my!==nav)throw 0;if(!s||!h.move(s,{sloppy:true}))break;add.push(s)}
+  return add}
+ let SBP=null;const ensureBase=()=>SBP||(SBP=(async()=>{const ck='st9|'+V.n+'|'+base.join(' ');let add=store.get(ck);
+  if(!add){st('Stockfish is completing the structure…');add=await fin(base);if(add.length)store.set(ck,add)}
+  base=base.concat(add);if(!planLine)PLAN=base})().catch(e=>{SBP=null;throw e}));
  const cache={};
- async function lines(mid){const key=mid?'m':'o';if(cache[key])return cache[key];const out=[],bare=m=>m.replace(/[+#]/g,'');
-  const stop=()=>{if(my!==nav)throw 0};
+ async function lines(mid){const key=mid?'m':'o';if(cache[key])return cache[key];
+  const ck='lv9|'+V.n+'|'+base.join(' ')+'|'+key+'|'+(user.lt?1:0),sv=store.get(ck);if(sv&&sv.length){cache[key]=sv;return sv}
+  const out=[],bare=m=>m.replace(/[+#]/g,''),stop=()=>{if(my!==nav)throw 0};
   if(!mid){
-   /* named lines first (accepted, declined, exchange, advance, pawn block) */
-   for(const x of NAMED[V.n]?.ls||[]){if(x.name!=='Advance'){out.push(x);continue}
-    st('Stockfish is building the Advance line…');const h=play(x.pre.concat(x.ms[0])),ms=[x.ms[0],...await extend(h,11,x.pre.concat(x.ms),true)];
-    out.push({name:x.name,pre:x.pre,ms})}
-   /* opponent moves that interfere while the structure is still being built */
-   const spots=[];for(let j=0;j<base.length;j++){const h=play(base.slice(0,j));if(h.turn()===us)continue;st('Looking for moves that can interrupt your structure…');
+   /* named lines first (accepted, declined, exchange, advance, pawn block), each played on until you are clearly better */
+   for(const x of NAMED[V.n]?.ls||[]){if(x.name==='Structure')continue;
+    if(x.name!=='Advance'){st(`Stockfish is extending the ${x.name} line…`);const full=x.pre.concat(x.ms),more=await extend(play(full),24,full,false,2);out.push({name:x.name,pre:x.pre,ms:x.ms.concat(more)});stop();continue}
+    st('Stockfish is building the Advance line…');const h=play(x.pre.concat(x.ms[0])),ms=[x.ms[0],...await extend(h,26,x.pre.concat(x.ms),true,6)];
+    out.push({name:x.name,pre:x.pre,ms});stop()}
+   /* opponent moves that interfere while the structure is still being built: keep the ones that favour you most */
+   const sp=[];let cnt=0;
+   for(let j=0;j<base.length&&cnt<12;j++){const h=play(base.slice(0,j));if(h.turn()===us)continue;cnt++;st('Looking for moves that can interrupt your structure…');
     const taken=out.filter(x=>x.pre.length===j).map(x=>bare(x.ms[0])).concat(bare(base[j]));
-    spots.push({j,alt:(await replies(h)).filter(m=>!taken.includes(bare(m))).slice(0,3)});stop()}
-   const picks=[];for(let k=0;k<3;k++)for(const p of spots)if(p.alt[k]&&out.length+picks.length<8)picks.push({j:p.j,m:p.alt[k]});
-   picks.sort((x,y)=>x.j-y.j);
-   for(const p of picks){const pre=base.slice(0,p.j),h=play(pre);if(!h.move(p.m,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1}…`);out.push({pre,ms:[p.m,...await extend(h,5)]});stop()}
+    const alts=(await replies(h)).filter(m=>!taken.includes(bare(m))).slice(0,4);
+    for(const m of alts){const e=await quick(h,m);sp.push({j,m,e:e===null?0:e});stop()}}
+   sp.sort((a,b)=>b.e-a.e);const per={},picks=[];
+   for(const c of sp){if(out.length+picks.length>=7)break;if((per[c.j]||0)>=2)continue;per[c.j]=(per[c.j]||0)+1;picks.push(c)}
+   picks.sort((a,b)=>a.j-b.j);
+   for(const p of picks){const pre=base.slice(0,p.j),h=play(pre);if(!h.move(p.m,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1}…`);out.push({pre,ms:[p.m,...await extend(h,26,PLAN,false,6)]});stop()}
   }else{
-   /* after the finished structure: lines of 1 to 4 moves each */
-   let done=base.slice();if(done.length<12)done=done.concat(await extend(play(done),14-done.length));
-   if(play(done).turn()===us)done=done.concat(await extend(play(done),1));stop();
-   const opp=await replies(play(done));
-   for(const r of opp){const h=play(done);if(!h.move(r,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1} of ${opp.length}…`);const moves=1+out.length%4;out.push({pre:done,ms:[r,...await extend(h,moves*2-1)]});stop()}
+   /* after the finished structure: the most useful replies, each played on until you are clearly better */
+   let done=base.slice();if(play(done).turn()===us)done=done.concat(await extend(play(done),1));stop();
+   const hd=play(done),cand=[];st('Choosing the replies that matter…');
+   for(const r of(await replies(hd)).slice(0,8)){const e=await quick(hd,r);cand.push({r,e:e===null?0:e});stop()}
+   cand.sort((a,b)=>b.e-a.e);
+   for(const c of cand.slice(0,6)){const h=play(done);if(!h.move(c.r,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1}…`);out.push({pre:done,ms:[c.r,...await extend(h,26,[],false,6)]});stop()}
   }
-  if(out.length)cache[key]=out;return out}
+  for(const x of out){x.ev=await evalFor(play(x.pre.concat(x.ms)));stop()}
+  if(out.length){cache[key]=out;store.set(ck,out)}return out}
  let tab=0;
  const show=async t=>{tab=t;[...$('#tabs').children].forEach((b,j)=>b.className=j===t?'on':'');const ls=$('#ls');ls.innerHTML='';timers.forEach(clearTimeout);line=[];end=0;i=0;start=base.slice();g=play(base);last=null;ctl.reset();ctl.paint();
   if(!t){
-   if(base.length<12&&!NAMED[V.n]){st('Stockfish is completing the structure…');try{base=base.concat(await extend(play(base),14-base.length))}catch(e){}if(my!==nav||tab!==t)return}
+   try{await ensureBase()}catch(e){}if(my!==nav||tab!==t)return;
    run([],base);return}
   st('Stockfish is preparing the lines…');
-  try{const L=await lines(t===2);if(my!==nav||tab!==t)return;if(!L.length)return st('No lines found. Try again.');
-   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}</small>${x.name||'vs '+x.ms[0]}`;b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b);const em=document.createElement('em');em.textContent=user.lt?'…':'–%';b.appendChild(em);if(user.lt)share(x,us).then(r=>{em.textContent=r?`${r.p}% play ${r.mv}`:'–%'})});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
+  try{await ensureBase();if(my!==nav||tab!==t)return;const L=await lines(t===2);if(my!==nav||tab!==t)return;if(!L.length)return st('No lines found. Try again.');
+   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}${x.ev!=null?' · '+fmt(x.ev):''}</small>${x.name||'vs '+(Math.floor(x.pre.length/2)+1)+(x.pre.length%2?'…':'.')+x.ms[0]}`;b.title='Stockfish eval for you at the end of this line: '+fmt(x.ev);b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b);const em=document.createElement('em');em.textContent=user.lt?'…':'–%';b.appendChild(em);if(user.lt)share(x,us).then(r=>{em.textContent=r?`${r.p}% play ${r.mv}`:'–%'})});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
  ['Structure','Opening','Middlegame'].forEach((n,t)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(t);$('#tabs').appendChild(b)});
  $('#hn').onclick=()=>{hint=true;ctl.paint()};$('#rs').onclick=()=>line.length&&phase(ph);
  show(0)}
@@ -1366,6 +1411,7 @@ h1.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:28px
 /* analysis */
 #res{display:grid;grid-template-columns:14px minmax(0,1fr);gap:10px 8px;max-width:520px}#res>*{grid-column:1/-1;margin:0}#res>.eb{grid-area:1/1;height:auto;display:flex;align-items:flex-end;max-width:none;border-radius:4px}#res .eb i{width:100%;height:50%;transition:height .5s}#res>#b{grid-area:1/2}
 #res>.row{order:1;display:grid;grid-template-columns:1fr 1fr}#res>#mi{order:2;background:var(--card);border-radius:12px;padding:12px}#res>svg{order:3}#res>.card{order:4;background:var(--card);border-radius:14px;padding:14px}
+#evb{display:flex;align-items:flex-end;background:#262421;border:1px solid var(--line);border-radius:6px;overflow:hidden}#evb.fl{align-items:flex-start}#evb i{display:block;width:100%;height:50%;background:#f1f1ee;transition:height .4s}
 #res>#ml{order:5;display:grid;grid-template-columns:1fr 1fr;gap:6px}#ml .item{margin:0;padding:6px 10px;font-size:13px}
 </style>
 <script>

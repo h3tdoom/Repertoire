@@ -1288,20 +1288,41 @@ function learn(o,vi){clear();const my=nav,root=$('main');
  /* the opening's own moves, in order: what your lines should keep building */
  const planLine=NAMED[V.n]?.ls.find(x=>x.name==='Structure')||NAMED[V.n]?.ls.find(x=>x.name!=='Advance');let PLAN=planLine?planLine.pre.concat(planLine.ms):base;
  let edge=0;
- async function ours(h,plan){const fen=h.fen(),bare=m=>m.replace(/[+#]/g,''),mine=us==='w'?0:1;
-  const r=await ask(fen,4);if(!r[0])return;edge=val(r[0]);const best=val(r[0]),done=h.history().filter((x,i)=>i%2===mine).map(bare);
+ async function ours(h,plan,tol=80,d,t){const fen=h.fen(),bare=m=>m.replace(/[+#]/g,''),mine=us==='w'?0:1;
+  const r=await ask(fen,4,d,t);if(!r[0])return;edge=val(r[0]);const best=val(r[0]),done=h.history().filter((x,i)=>i%2===mine).map(bare);
   const uci=m=>m.from+m.to+(m.promotion||'');
   /* 1. the next opening move that is still safe */
   for(const w of plan.filter((m,j)=>j%2===mine&&!done.includes(bare(m)))){const c=new Chess(fen),m=c.move(w,{sloppy:true});if(!m)continue;
-   const top=r.find(x=>x.uci===uci(m));let v;if(top)v=val(top);else{const after=await ask(c.fen(),1);if(!after[0])continue;v=-val(after[0])}
-   if(best-v<=80)return m.san}
+   const top=r.find(x=>x.uci===uci(m));let v;if(top)v=val(top);else{const after=await ask(c.fen(),1,d,t);if(!after[0])continue;v=-val(after[0])}
+   if(best-v<=tol)return m.san}
   /* 2. otherwise, among near-equal moves: castle, develop, take the centre */
   const rank=x=>{const m=uciMove(new Chess(fen),x.uci);if(!m)return -1;return /[kq]/.test(m.flags)?3:/[nb]/.test(m.piece)&&/[18]/.test(m.from[1])?2:m.piece==='p'&&/[cde][45]/.test(m.to)?1:0};
   const good=r.filter(x=>best-val(x)<=35).sort((x,y)=>rank(y)-rank(x));return san(fen,(good[0]||r[0]).uci)}
- async function extend(h,n,plan=PLAN,sf,min,goal=120){const ms=[];let made=0;edge=-9999;for(let k=0;k<n&&!h.game_over();k++){let s;
-   if(h.turn()===us)s=await ours(h,plan);else{if(!sf&&k<n-1){s=(popOf(h,1)||[])[0]?.[0];if(s&&!new Chess(h.fen()).move(s,{sloppy:true}))s=null}if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}}
+ /* most played replies of the side to move (Lichess database when a token is saved, stored statistics otherwise) */
+ async function common(h){const out=[];
+  if(user.lt)try{const r=await fetch('https://explorer.lichess.ovh/lichess?speeds=blitz,rapid,classical&moves=12&topGames=0&recentGames=0&fen='+encodeURIComponent(h.fen()),{headers:{Authorization:'Bearer '+user.lt}});
+   if(r.ok){const j=await r.json(),n=m=>m.white+m.draws+m.black,T=n(j)||1;j.moves.forEach(m=>out.push({m:m.san,p:100*n(m)/T}))}}catch(e){}
+  if(!out.length)(popOf(h,12)||[]).forEach(x=>out.push({m:x[0],p:x[1]}));
+  return out.filter(x=>x.p>=4).sort((a,b)=>b.p-a.p)}
+ const flipFen=f=>{const p=f.split(' ');p[1]=p[1]==='w'?'b':'w';p[3]='-';return p.join(' ')};
+ /* does this opponent move get in the way of our structure? */
+ function interferes(h,m,next,ssq){const c=new Chess(h.fen()),mv=c.move(m,{sloppy:true});if(!mv)return false;
+  if(mv.captured||c.in_check())return true;
+  if(ssq.has(mv.to))return true;
+  if(next&&!new Chess(c.fen()).move(next,{sloppy:true}))return true;
+  try{return new Chess(flipFen(c.fen())).moves({verbose:true}).some(x=>x.captured&&ssq.has(x.to))}catch(e){return false}}
+ /* positional score for you: material, development, centre, castling, bishop pair */
+ function posInfo(h){const PV={p:1,n:3,b:3.2,r:5,q:9},sc={w:0,b:0},bs={w:0,b:0},cen={w:0,b:0};
+  h.board().forEach((r,ri)=>r.forEach((p,fi)=>{if(!p)return;if(p.type!=='k')sc[p.color]+=PV[p.type];if(p.type==='b')bs[p.color]++;
+   if(['d4','e4','d5','e5'].includes('abcdefgh'[fi]+(8-ri))&&(p.type==='p'||p.type==='n'))cen[p.color]++}));
+  const hist=h.history({verbose:true}),dev=c=>(c==='w'?['b1','g1','c1','f1']:['b8','g8','c8','f8']).filter(q=>{const p=h.get(q);return !(p&&p.color===c&&(p.type==='n'||p.type==='b'))}).length,
+   cas=c=>hist.some(m=>m.color===c&&/[kq]/.test(m.flags))?1:0,o=us==='w'?'b':'w';
+  return (sc[us]-sc[o])+.35*(dev(us)-dev(o))+.25*(cen[us]-cen[o])+.4*(cas(us)-cas(o))+.3*((bs[us]>1?1:0)-(bs[o]>1?1:0))}
+ async function extend(h,n,plan=PLAN,sf,min,goal=120,strict){const ms=[];let made=0;edge=-9999;for(let k=0;k<n&&!h.game_over();k++){let s;
+   if(h.turn()===us)s=strict?await ours(h,plan,25,18,1200):await ours(h,plan);
+   else if(strict)s=(await common(h))[0]?.m;
+   else{if(!sf&&k<n-1){s=(popOf(h,1)||[])[0]?.[0];if(s&&!new Chess(h.fen()).move(s,{sloppy:true}))s=null}if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}}
    if(my!==nav)throw 0;if(!s||!h.move(s,{sloppy:true}))break;ms.push(s);
-   /* a line only ends once you have made at least "min" moves AND you stand clearly better (or the cap is reached) */
    if(min&&h.turn()!==us&&++made>=min&&edge>=goal)break}
   return ms}
  const fmt=c=>c==null?'':Math.abs(c)>=9000?(c>0?'mate':'-mate'):(c>0?'+':c<0?'-':'')+(Math.abs(c)/100).toFixed(1);
@@ -1322,33 +1343,28 @@ function learn(o,vi){clear();const my=nav,root=$('main');
   base=base.concat(add);if(!planLine)PLAN=base})().catch(e=>{SBP=null;throw e}));
  const cache={};
  async function lines(mid){const key=mid?'m':'o';if(cache[key])return cache[key];
-  const ck='lv9|'+V.n+'|'+base.join(' ')+'|'+key+'|'+(user.lt?1:0),sv=store.get(ck);if(sv&&sv.length){cache[key]=sv;return sv}
+  const ck='lv10|'+V.n+'|'+base.join(' ')+'|'+key+'|'+(user.lt?1:0),sv=store.get(ck);if(sv&&sv.length){cache[key]=sv;return sv}
   const out=[],bare=m=>m.replace(/[+#]/g,''),stop=()=>{if(my!==nav)throw 0};
+  const ssq=new Set();{const g2=new Chess();base.forEach(x=>{const m=g2.move(x,{sloppy:true});if(m&&m.color===us)ssq.add(m.to)})}
+  /* 1 stays inside the structure (or after it, in the middlegame), 2 interferes, 3 is among the most played, 4 is answered by Stockfish's best, 5 leaves you clearly better */
+  const cand=[];
   if(!mid){
-   /* named lines first (accepted, declined, exchange, advance, pawn block), each played on until you are clearly better */
-   for(const x of NAMED[V.n]?.ls||[]){if(x.name==='Structure')continue;
-    if(x.name!=='Advance'){st(`Stockfish is extending the ${x.name} line…`);const full=x.pre.concat(x.ms),more=await extend(play(full),24,full,false,2);out.push({name:x.name,pre:x.pre,ms:x.ms.concat(more)});stop();continue}
-    st('Stockfish is building the Advance line…');const h=play(x.pre.concat(x.ms[0])),ms=[x.ms[0],...await extend(h,26,x.pre.concat(x.ms),true,6)];
-    out.push({name:x.name,pre:x.pre,ms});stop()}
-   /* opponent moves that interfere while the structure is still being built: keep the ones that favour you most */
-   const sp=[];let cnt=0;
-   for(let j=0;j<base.length&&cnt<12;j++){const h=play(base.slice(0,j));if(h.turn()===us)continue;cnt++;st('Looking for moves that can interrupt your structure…');
-    const taken=out.filter(x=>x.pre.length===j).map(x=>bare(x.ms[0])).concat(bare(base[j]));
-    const alts=(await replies(h)).filter(m=>!taken.includes(bare(m))).slice(0,4);
-    for(const m of alts){const e=await quick(h,m);sp.push({j,m,e:e===null?0:e});stop()}}
-   sp.sort((a,b)=>b.e-a.e);const per={},picks=[];
-   for(const c of sp){if(out.length+picks.length>=7)break;if((per[c.j]||0)>=2)continue;per[c.j]=(per[c.j]||0)+1;picks.push(c)}
-   picks.sort((a,b)=>a.j-b.j);
-   for(const p of picks){const pre=base.slice(0,p.j),h=play(pre);if(!h.move(p.m,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1}…`);out.push({pre,ms:[p.m,...await extend(h,26,PLAN,false,6)]});stop()}
+   for(let j=0;j<base.length;j++){const h=play(base.slice(0,j));if(h.turn()===us)continue;st('Finding common moves that interfere with your structure…');
+    const next=base[j+1];let k=0;
+    for(const c of await common(h)){if(k>=6)break;if(bare(c.m)===bare(base[j]))continue;k++;
+     if(!interferes(h,c.m,next,ssq))continue;const e=await quick(h,c.m);stop();if(e!==null&&e>=30)cand.push({j,m:c.m,p:c.p,e})}}
   }else{
-   /* after the finished structure: the most useful replies, each played on until you are clearly better */
-   let done=base.slice();if(play(done).turn()===us)done=done.concat(await extend(play(done),1));stop();
-   const hd=play(done),cand=[];st('Choosing the replies that matter…');
-   for(const r of(await replies(hd)).slice(0,8)){const e=await quick(hd,r);cand.push({r,e:e===null?0:e});stop()}
-   cand.sort((a,b)=>b.e-a.e);
-   for(const c of cand.slice(0,6)){const h=play(done);if(!h.move(c.r,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1}…`);out.push({pre:done,ms:[c.r,...await extend(h,26,[],false,6)]});stop()}
+   const done=base.slice(),hd=play(done);if(hd.turn()===us)return [];
+   st('Finding common moves that interfere with your finished structure…');let k=0;
+   for(const c of await common(hd)){if(k++>=8)break;if(!interferes(hd,c.m,null,ssq))continue;const e=await quick(hd,c.m);stop();if(e!==null&&e>=30)cand.push({j:done.length,m:c.m,p:c.p,e})}
   }
-  for(const x of out){x.ev=await evalFor(play(x.pre.concat(x.ms)));stop()}
+  cand.sort((a,b)=>b.p-a.p);const per={},picks=[];
+  for(const c of cand){if(picks.length>=8)break;if((per[c.j]||0)>=2)continue;per[c.j]=(per[c.j]||0)+1;picks.push(c)}
+  picks.sort((a,b)=>a.j-b.j);
+  for(const p of picks){const pre=base.slice(0,p.j),h=play(pre);if(!h.move(p.m,{sloppy:true}))continue;st(`Stockfish is checking line ${out.length+1}…`);
+   const n=mid?16:Math.max(1,base.length-pre.length-1),ms=[p.m,...await extend(h,n,mid?[]:PLAN,false,2,120,true)];stop();
+   const fin=play(pre.concat(ms)),ev=await evalFor(fin);stop();const pos=posInfo(fin);
+   if(ev!==null&&ev>=80&&pos>=.3)out.push({pre,ms,p:p.p,ev,pos})}
   if(out.length){cache[key]=out;store.set(ck,out)}return out}
  let tab=0;
  const show=async t=>{tab=t;[...$('#tabs').children].forEach((b,j)=>b.className=j===t?'on':'');const ls=$('#ls');ls.innerHTML='';timers.forEach(clearTimeout);line=[];end=0;i=0;start=base.slice();g=play(base);last=null;ctl.reset();ctl.paint();
@@ -1356,8 +1372,8 @@ function learn(o,vi){clear();const my=nav,root=$('main');
    try{await ensureBase()}catch(e){}if(my!==nav||tab!==t)return;
    run([],base);return}
   st('Stockfish is preparing the lines…');
-  try{await ensureBase();if(my!==nav||tab!==t)return;const L=await lines(t===2);if(my!==nav||tab!==t)return;if(!L.length)return st('No lines found. Try again.');
-   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}${x.ev!=null?' · '+fmt(x.ev):''}</small>${x.name||'vs '+(Math.floor(x.pre.length/2)+1)+(x.pre.length%2?'…':'.')+x.ms[0]}`;b.title='Stockfish eval for you at the end of this line: '+fmt(x.ev);b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b);const em=document.createElement('em');em.textContent=user.lt?'…':'–%';b.appendChild(em);if(user.lt)share(x,us).then(r=>{em.textContent=r?`${r.p}% play ${r.mv}`:'–%'})});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
+  try{await ensureBase();if(my!==nav||tab!==t)return;const L=await lines(t===2);if(my!==nav||tab!==t)return;if(!L.length)return st(t===2?'No common move after the structure both interferes with it and gives you a clear advantage.':'No common opponent move at this point both interferes with your structure and gives you a clear advantage.');
+   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}${x.ev!=null?' · SF '+fmt(us==='w'?x.ev:-x.ev):''}</small>${x.name||'vs '+(Math.floor(x.pre.length/2)+1)+(x.pre.length%2?'…':'.')+x.ms[0]}`;b.title='Stockfish at the end of this line: '+fmt(us==='w'?x.ev:-x.ev)+' (+ White is better, - Black is better). Position score for you: '+(x.pos!=null?x.pos.toFixed(1):'');b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b);const em=document.createElement('em');em.textContent=x.p!=null?Math.round(x.p)+'% played':'';b.appendChild(em)});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
  ['Structure','Opening','Middlegame'].forEach((n,t)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(t);$('#tabs').appendChild(b)});
  $('#hn').onclick=()=>{hint=true;ctl.paint()};$('#rs').onclick=()=>line.length&&phase(ph);
  show(0)}

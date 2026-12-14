@@ -1464,6 +1464,158 @@ menu=root=>{let k=0;const g=new Chess(),last=O.find(o=>o.n===user.last);
 fishPage=(root,t=0)=>{clear();root.innerHTML='<div class="seg"><button>Play</button><button>Analysis</button></div><div></div>';const[r,box]=root.children;[...r.children].forEach((b,j)=>{b.className=j===t?'on':'';b.onclick=()=>fishPage(root,j)});
  if(!t){playPage(box);const c=$('#cl')?.children;if(c&&c.length===3)['♔\uFE0E White','♚\uFE0E Black','🎲 Random'].forEach((x,j)=>c[j].textContent=x);return}
  analyzeHome(box);const a=$('#an0');if(!a)return;a.textContent='Analyse game';const x=document.createElement('button');x.textContent='Try Fischer’s game';x.onclick=()=>{$('#pgn').value=SF.join(' ')};a.after(x)};
+/* London System: the only opening for now. It opens on a setup intro; the lines come later. */
+{const LD=O.find(o=>o.n==='London System');O.length=0;
+ LD.v=[{n:'London System',s:'w',m:'d4 d5 Bf4 Nf6 e3 e6 Nf3 c5 c3 Nc6 Nbd2 Bd6 Bg3 O-O Bd3 b6 O-O'.split(' ')}];O.push(LD)}
+const LON=[
+ ['d4','d5','Take the centre with the d-pawn. It also opens the road for your dark-squared bishop on c1, the most important piece in this opening.'],
+ ['Bf4','Nf6','The bishop comes out <b>before</b> you play e3. If e3 goes first, the bishop is locked in behind your own pawns. On f4 it eyes Black’s queenside and e5.'],
+ ['e3','e6','Now e3 is safe. It protects d4 and opens the diagonal for your light-squared bishop. The pawns on d4 and e3 are the base of the London.'],
+ ['Nf3','c5','Develop the kingside knight. It guards d4 and e5 and clears the way to castle.'],
+ ['c3','Nc6','A solid pawn chain: c3, d4, e3. It protects d4 against ...c5 and gives your queen the c2 square.'],
+ ['Nbd2','Bd6','The second knight goes to d2, not c3, so the c-pawn stays put. From d2 it also supports a later e4.'],
+ ['Bg3','O-O','Black’s bishop attacks yours. Retreat to g3 to keep it on the same diagonal. If Black takes on g3, recapture with the h-pawn.'],
+ ['Bd3','b6','Your light-squared bishop takes its best diagonal and points at Black’s king.'],
+ ['O-O',null,'Castle short to tuck the king away. That finishes the setup: pawns on c3, d4 and e3, bishops on g3 and d3, knights on f3 and d2, king safe.']
+];
+document.head.insertAdjacentHTML('beforeend','<style>@keyframes ylw{0%,100%{box-shadow:inset 0 0 0 0 rgba(255,214,10,0)}50%{box-shadow:inset 0 0 0 60px rgba(255,214,10,.85)}}.sq.blink{animation:ylw .45s ease-in-out 4}</style>');
+/* ---------- London System lines: opening database + Stockfish ---------- */
+const LW=['d4','Bf4','e3','Nf3','c3','Nbd2','Bd3','O-O'];
+const LSQ=new Set(['d4','f4','e3','f3','c3','d2','d3','g3','g1']),LWATCH=new Set([...LSQ,'b2']);
+const LPN={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+const lFlip=f=>{const q=f.split(' ');q[1]=q[1]==='w'?'b':'w';q[3]='-';return q.join(' ')};
+const lClean=x=>x.replace(/[+#]/g,'');
+const fE=e=>e==null?'':Math.abs(e)>=9000?(e>0?'mate':'-mate'):(e>0?'+':e<0?'-':'')+(Math.abs(e)/100).toFixed(1);
+const LDB={},LSF=new Map();
+/* how often each move is played: Lichess database (needs the token in Settings), else the stored statistics */
+async function ldb(h){const key=h.fen().split(' ').slice(0,4).join(' ');if(LDB[key])return LDB[key];
+ let out=[],src='';
+ if(user.lt)for(const d of['ovh','org']){try{const r=await fetch(`https://explorer.lichess.${d}/lichess?variant=standard&speeds=blitz,rapid,classical&moves=12&topGames=0&recentGames=0&fen=${encodeURIComponent(h.fen())}`,{headers:{Authorization:'Bearer '+user.lt}});
+  if(r.ok){const j=await r.json(),n=m=>m.white+m.draws+m.black,T=j.moves.reduce((t,m)=>t+n(m),0)||1;out=j.moves.map(m=>({m:m.san,p:100*n(m)/T}));src='Lichess database';break}}catch(e){}}
+ if(!out.length){const r=popOf(h,12);if(r&&r.length){out=r.map(x=>({m:x[0],p:x[1]}));src='Stored statistics'}}
+ return LDB[key]={out,src}}
+/* Stockfish: list of {uci,cp|mate} for the side to move */
+async function lsf(fen,pv,d,t,my){const k=fen+'|'+pv+'|'+d;if(LSF.has(k))return LSF.get(k);
+ if(my!==nav)throw 0;const r=await An.run(fen,{depth:d,time:t,pv});if(my!==nav||r===null)throw 0;
+ if(!r)throw new Error('Stockfish could not load. Check your connection.');LSF.set(k,r);return r}
+/* does Black's move get in the way of the London setup? returns the reason, or '' if not */
+async function lInter(h,m,my){
+ const c=new Chess(h.fen()),mv=c.move(m,{sloppy:true});if(!mv)return '';
+ if(mv.captured)return `It captures your ${LPN[mv.captured]}.`;
+ if(c.in_check())return 'It gives check.';
+ if(LSQ.has(mv.to))return `It takes ${mv.to}, a square your setup needs.`;
+ try{const f=new Chess(lFlip(c.fen()));
+  for(const x of f.moves({verbose:true})){if(!x.captured||!LWATCH.has(x.to))continue;
+   if(x.captured!=='p')return `It attacks your ${LPN[x.captured]} on ${x.to}.`;
+   const f2=new Chess(f.fen());f2.move(x);
+   if(!f2.moves({verbose:true}).some(y=>y.to===x.to&&y.captured))return `It attacks your pawn on ${x.to}, and nothing protects it.`}}catch(e){}
+ const done=h.history({verbose:true}).filter(x=>x.color==='w').map(x=>lClean(x.san)),nx=LW.find(x=>!done.includes(x));
+ if(!nx)return '';
+ const c2=new Chess(c.fen()),pm=c2.move(nx,{sloppy:true});
+ if(!pm)return `It stops your next setup move, ${nx}.`;
+ const r=await lsf(c.fen(),1,12,300,my),a=await lsf(c2.fen(),1,12,300,my);
+ if(r.length&&a.length&&val(r[0])+val(a[0])>60)return `Your next setup move, ${nx}, stops being good here.`;
+ return ''}
+/* our move: the next setup move if Stockfish agrees it is safe, otherwise Stockfish's best */
+async function lOurs(h,my){const fen=h.fen(),r=await lsf(fen,6,12,350,my);if(!r.length)return null;const best=val(r[0]);
+ const done=h.history({verbose:true}).filter(x=>x.color==='w').map(x=>lClean(x.san));
+ for(const w of LW.filter(x=>!done.includes(x))){const c=new Chess(fen),m=c.move(w,{sloppy:true});if(!m)continue;
+  const top=r.find(x=>x.uci===m.from+m.to+(m.promotion||''));let v;
+  if(top)v=val(top);else{const a=await lsf(c.fen(),1,11,250,my);if(!a.length)continue;v=-val(a[0])}
+  if(best-v<=45)return m.san}
+ const m=uciMove(new Chess(fen),r[0].uci);return m&&m.san}
+/* the opponent's most played move (Stockfish's choice when there is no database) */
+async function lOpp(h,my){const db=await ldb(h);if(db.out[0])return db.out[0].m;
+ const r=await lsf(h.fen(),1,12,350,my),m=r[0]&&uciMove(new Chess(h.fen()),r[0].uci);return m&&m.san}
+/* walk down the most played moves while we build the setup; at every Black turn, test the popular replies */
+async function lMain(v,my,cands,seen){const h=new Chess(),ms=[];let dec=0;
+ for(let q=0;q<44&&!h.game_over();q++){
+  if(h.turn()==='w'){const s=await lOurs(h,my),x=s&&h.move(s,{sloppy:true});if(!x)break;ms.push(x.san);continue}
+  if(h.history({verbose:true}).some(x=>x.color==='w'&&/[kq]/.test(x.flags)))break;
+  const db=await ldb(h);let list=db.out.filter(x=>x.p>=2).slice(0,6);
+  if(!list.length){const r=await lsf(h.fen(),6,12,300,my);list=r.filter(x=>val(x)>=val(r[0])-60).map(x=>{const m=uciMove(new Chess(h.fen()),x.uci);return{m:m&&m.san,p:null}}).filter(x=>x.m)}
+  for(const x of list){const k=ms.join(' ')+'|'+x.m;if(seen.has(k))continue;seen.add(k);
+   const why=await lInter(h,x.m,my);if(why)cands.push({pre:ms.slice(),m:x.m,p:x.p,why,src:db.src||'Stockfish only'})}
+  let nm=v.f[dec];if(!nm&&dec===v.f.length&&v.alt&&db.out[v.alt])nm=db.out[v.alt].m;if(!nm)nm=await lOpp(h,my);dec++;
+  const x=nm&&h.move(nm,{sloppy:true});if(!x)break;ms.push(x.san)}}
+/* play a candidate out: Black's move, Stockfish's answer, then the most played replies */
+async function lRun(c,my){const h=play(c.pre),m=h.move(c.m,{sloppy:true});if(!m)return null;const ms=[m.san];let made=0;
+ for(let q=0;q<26&&!h.game_over();q++){
+  if(h.turn()==='w'){const s=await lOurs(h,my),x=s&&h.move(s,{sloppy:true});if(!x)break;ms.push(x.san);made++;
+   if(made>=5||(made>=2&&h.history({verbose:true}).some(y=>y.color==='w'&&/[kq]/.test(y.flags))))break}
+  else{const s=await lOpp(h,my),x=s&&h.move(s,{sloppy:true});if(!x)break;ms.push(x.san)}}
+ if(h.turn()==='w'&&ms.length>1)ms.pop();
+ if(ms.length<2)return null;
+ const fin=play(c.pre.concat(ms)),r=await lsf(fin.fen(),1,14,600,my),ev=r[0]?val(r[0])*(fin.turn()==='w'?1:-1):null;
+ return{pre:c.pre,ms,p:c.p,why:c.why,src:c.src,ev}}
+async function lBuild(prog,my){
+ const cands=[],seen=new Set(),V=[{f:['d5']},{f:['d5'],alt:1},{f:['Nf6']},{f:['d5'],alt:2},{f:['e6']}];
+ for(let i=0;i<V.length;i++){prog(`Reading the opening database and testing Black’s replies… (${i+1} of ${V.length})`);await lMain(V[i],my,cands,seen);if(cands.length>=18)break}
+ if(!cands.length)return[];
+ /* spread the lines over different move numbers */
+ const bk={};cands.forEach(c=>{(bk[c.pre.length]=bk[c.pre.length]||[]).push(c)});
+ Object.values(bk).forEach(a=>a.sort((x,y)=>(y.p||0)-(x.p||0)));
+ const keys=Object.keys(bk).map(Number).sort((x,y)=>x-y),order=[];
+ for(let k=0;order.length<cands.length;k++)keys.forEach(n=>{if(bk[n][k])order.push(bk[n][k])});
+ const good=[],weak=[];
+ for(const c of order){if(good.length>=10)break;prog(`Stockfish is building line ${good.length+1} of up to 10…`);
+  const L=await lRun(c,my);if(!L)continue;(L.ev!==null&&L.ev>=-20?good:weak).push(L)}
+ let out=good;if(out.length<8)out=out.concat(weak.sort((x,y)=>y.ev-x.ev).slice(0,8-out.length));
+ out.sort((x,y)=>x.pre.length-y.pre.length||(y.p||0)-(x.p||0));return out}
+function londonIntro(o){
+ clear();const my=nav,root=$('main');user.last=o.n;save();
+ let g=new Chess(),seq=[],si=0,last=null,busy=false,tab=0,told=true,lines=null,cur=-1,bp=null;
+ root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back to openings">‹</button><div><h2>London System</h2><small>You play White</small></div></header><div class="seg" id="tabs" style="grid-template-columns:1fr 1fr"><button class="on">Setup</button><button>Lines</button></div><div class="chips" id="ls"></div><div class="coach"><span class="av">♞</span><p id="st" aria-live="polite"></p></div><div id="b"></div><p id="sl" style="min-height:24px;margin:8px 0;color:var(--mut);max-width:520px"></p><div class="prog"><i id="pr"></i></div><div class="acts" style="grid-template-columns:1fr 1fr"><button id="a1">💡<span>Hint</span></button><button id="a2">↺<span>Restart</span></button></div><div class="row"><button id="rb" hidden>↻ Rebuild lines</button></div>`;
+ const box=$('#b'),say=(h,bad)=>{if(my===nav){$('#st').innerHTML=h;$('.coach').classList.toggle('bad',!!bad)}};
+ const want=()=>seq[si]&&new Chess(g.fen()).move(seq[si].m,{sloppy:true});
+ const bar=()=>{$('#pr').style.width=(seq.length?si/seq.length*100:0)+'%';$('#sl').textContent=g.history().map((m,k)=>(k%2?'':(k/2+1)+'. ')+m).join(' ')};
+ const asking=()=>my===nav&&!busy&&si<seq.length&&seq[si].us&&!seq[si].a&&g.turn()==='w';
+ const ctl=playable(box,{get:q=>g.get(q),turn:()=>g.turn(),moves:a=>g.moves(a),board:()=>g.board(),fen:()=>g.fen()},()=>({last}),asking,
+  mv=>{const m=want();
+   if(mv.from===m.from&&mv.to===m.to){last=g.move(seq[si].m,{sloppy:true});si++;ctl.paint({anim:last});bar();run()}
+   else{say(`Not quite. Play <b>${m.san}</b>, the piece that is flashing.`,1);blink()}});
+ const blink=()=>{const m=want();ctl.paint();if(!m)return;const e=box.querySelector(`[data-s="${m.from}"]`);if(e)e.classList.add('blink')};
+ const ask=()=>{const it=seq[si];if(!told)return say('Your move, from memory.');say(`<b>${Math.floor(g.history().length/2)+1}. ${it.m}</b> ${it.t||''}`)};
+ const finish=()=>{busy=false;bar();
+  if(tab===0)return say('<b>Setup complete.</b> You built the London System yourself. Open Lines to learn what to do when Black gets in the way.');
+  if(told){told=false;say('Well done. Now the same line again, from memory.');later(start,1800);return}
+  say('You know this line. Pick another one, or press Restart.');const b=$('#ls').children[cur];if(b)b.classList.add('done')};
+ const run=()=>{if(my!==nav)return;bar();
+  if(si>=seq.length)return finish();
+  const it=seq[si];if(it.us&&!it.a){busy=false;ask();return}
+  busy=true;later(()=>{if(my!==nav)return;last=g.move(it.m,{sloppy:true});si++;ctl.paint({anim:last});bar();
+   if(it.s&&told){say(it.s);later(run,2200)}else run()},it.a?220:600)};
+ const start=()=>{timers.forEach(clearTimeout);timers=[];busy=false;g=new Chess();si=0;last=null;ctl.reset();ctl.paint();run()};
+ const pick=j=>{cur=j;[...$('#ls').children].forEach((b,k)=>b.classList.toggle('on',k===j));const x=lines[j],n=Math.floor(x.pre.length/2)+1;told=true;
+  seq=x.pre.map(m=>({m,us:false,a:true}));
+  x.ms.forEach((m,k)=>{if(k===0)seq.push({m,us:false,s:`Black plays <b>${n}…${m}</b>${x.p!=null?`, in about ${Math.round(x.p)}% of games`:''}. ${x.why}`});
+   else if(k%2)seq.push({m,us:true,t:k===1?'Stockfish’s answer to this move.':LW.includes(lClean(m))?'Back to your setup.':'Stockfish’s choice here.'});
+   else seq.push({m,us:false})});
+  start()};
+ const showChips=()=>{const ls=$('#ls');ls.innerHTML='';
+  lines.forEach((x,j)=>{const b=document.createElement('button');
+   b.innerHTML=`<small>Line ${j+1} · ${Math.floor(x.pre.length/2)+1}…${x.ms[0]}</small>${x.ms[1]}<em>${x.p!=null?Math.round(x.p)+'% · ':''}SF ${fE(x.ev)}</em>`;
+   b.title=`${x.src||''}. Stockfish at the end of the line: ${fE(x.ev)} (+ means White is better).`;b.onclick=()=>pick(j);ls.appendChild(b)});
+  pick(0)};
+ const loadLines=async force=>{const ck='ln2|'+(user.lt?1:0);let L=!force&&store.get(ck);
+  if(!L||!L.length){say('Reading the opening database and asking Stockfish. The first time takes a minute or two; the lines are saved after that.');
+   try{bp=bp||lBuild(t=>{if(my===nav&&tab===1)say(t)},my);L=await bp;bp=null;if(my!==nav)return;if(L.length)store.set(ck,L)}
+   catch(e){bp=null;if(e===0||my!==nav)return;if(tab===1)say('Could not build the lines: '+(e.message||e)+' Press Rebuild lines to try again.',1);return}}
+  if(my!==nav||tab!==1)return;
+  if(!L.length)return say('I found no replies that get in the way of your setup. Press Rebuild lines to try again.');
+  lines=L;showChips()};
+ const sel=t=>{tab=t;[...$('#tabs').children].forEach((b,j)=>b.className=j===t?'on':'');$('#ls').innerHTML='';$('#rb').hidden=!t;
+  timers.forEach(clearTimeout);timers=[];busy=false;g=new Chess();si=0;seq=[];last=null;cur=-1;ctl.reset();ctl.paint();bar();
+  if(!t){told=true;seq=LON.flatMap(([w,k,x])=>[{m:w,us:true,t:x}].concat(k?[{m:k,us:false}]:[]));start()}
+  else{say('Loading your lines…');loadLines()}};
+ [...$('#tabs').children].forEach((b,j)=>b.onclick=()=>sel(j));
+ $('#bk0').onclick=()=>shell('Openings');
+ $('#a1').onclick=()=>{if(asking())blink()};
+ $('#a2').onclick=()=>{told=true;if(tab&&cur>=0)pick(cur);else if(!tab)start()};
+ $('#rb').onclick=()=>{bp=null;$('#ls').innerHTML='';cur=-1;seq=[];g=new Chess();si=0;ctl.reset();ctl.paint();bar();loadLines(true)};
+ sel(0)}
+{const learn0=learn;learn=function(o,vi){return o.n==='London System'?londonIntro(o):learn0(o,vi)}}
+{const op0=openings;openings=root=>{op0(root);if(!O.length)root.insertAdjacentHTML('beforeend','<p>No openings yet.</p>')}}
 user.done=true;save();shell();
 </script>
 </body></html>

@@ -1189,7 +1189,7 @@ const play=(ms)=>{const g=new Chess();ms.forEach(m=>g.move(m,{sloppy:true}));ret
 openings=root=>{root.innerHTML='<h2>Openings</h2><div class="cols"><div><h3>White</h3></div><div><h3>Black</h3></div></div>';
  O.forEach(o=>{const b=document.createElement('button');b.className='oc';b.innerHTML=`<div class="mini"><div></div></div><b>${o.n}</b><span class="w">${o.w?`Win rate ${o.w}%`:''}</span>${o.v.length>1?`<span class="vn" aria-label="${o.v.length} variations">${o.v.length}</span>`:''}`;root.querySelector('.cols').children[o.t==='W'?0:1].appendChild(b);draw(b.firstChild.firstChild,play(o.v[0].m),{flip:o.t==='B'});b.onclick=()=>learn(o)})};
 /* lessons */
-const VAR=`Italian Game|Giuoco Piano=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2 Bxd2+ Nbxd2 d5;Giuoco Pianissimo=e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6 c3 d6 O-O O-O Re1 a6 Bb3 Ba7;Evans Gambit=e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O Nge7;Fried Liver Attack=e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3;Classical Variation=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O;Two Knights=e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O Re1 d6 c3
+const VAR=`Italian Game|Giuoco Piano=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2 Bxd2+ Nbxd2 d5;Giuoco Pianissimo=e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6 c3 d6 O-O O-O Re1 a6 Bb3 Ba7;Evans Gambit=e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O Nge7;Fried Liver Attack=e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 h6 Nxf7 Qe7 Nxh8;Classical Variation=e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O;Two Knights=e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O Re1 d6 c3
 Vienna Game|Vienna Game=e4 e5 Nc3 Nf6 Bc4 Nc6 d3 Bb4 Nge2 d6 O-O;Vienna Gambit=e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3
 London System|London System=d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O Bd3;Jobava London=d4 d5 Nc3 Nf6 Bf4 e6 e3 Bd6 Nf3 O-O Bd3;Accelerated London=d4 Nf6 Bf4 g6 e3 Bg7 Nf3 O-O Be2 d6 h3
 English Opening|Botvinnik System=c4 e5 Nc3 Nc6 g3 g6 Bg2 Bg7 e4 d6 Nge2 Nge7 O-O O-O d3;Reverse Sicilian=c4 e5 Nc3 Nf6 Nf3 Nc6 g3 d5 cxd5 Nxd5 Bg2 Nb6 O-O Be7;Symmetrical English=c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 Nf3 Nf6 O-O O-O
@@ -1230,11 +1230,17 @@ Evans Gambit|e4 e5 Nf3 Nc6 Bc4 Bc5 b4|Accepted=Bxb4 c3 Ba5 d4 exd4 O-O Nge7|Decl
 Vienna Gambit|e4 e5 Nc3 Nf6 f4|Accepted=exf4 e5 Ng8 Nf3 d6 d4|Declined=d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3
 Scotch Gambit|e4 e5 Nf3 Nc6 d4 exd4 Bc4|Accepted=Bc5 c3 dxc3 Nxc3 d6|Declined=Nf6 e5 d5 Bb5 Ne4 Nxd4`.split('\n').forEach(l=>{const[n,core,...ls]=l.split('|'),c=core.split(' ');NAMED[n]={c,ls:ls.map(x=>{const[name,m]=x.split('=');return{name,pre:c,ms:m.split(' ')}})};
  O.forEach(o=>{if(o.n===n)o.v=[{n,s:o.v[0].s,m:c}];else o.v.forEach(v=>{if(v.n===n)v.m=c})})});
+{const c='e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5'.split(' ');NAMED['Fried Liver Attack']={ls:[{name:'Pawn block',pre:c,ms:'d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3'.split(' ')}]}}
+/* share of Lichess games in which the opponent chooses this line's move */
+const EXP={};
+async function share(x,us){const h=play(x.pre);let k=0;while(k<x.ms.length&&h.turn()===us)h.move(x.ms[k++],{sloppy:true});if(k>=x.ms.length)return null;
+ const f=h.fen();if(!EXP[f])for(const d of['org','ovh']){try{const r=await fetch(`https://explorer.lichess.${d}/lichess?variant=standard&speeds=blitz,rapid,classical&moves=30&topGames=0&recentGames=0&fen=${encodeURIComponent(f)}`,{headers:{Authorization:'Bearer '+user.lt}});if(r.ok){EXP[f]=await r.json();break}}catch(e){}}
+ const j=EXP[f];if(!j)return null;const n=m=>m.white+m.draws+m.black,total=n(j),c=t=>t.replace(/[+#]/g,''),m=j.moves.find(m=>c(m.san)===c(x.ms[k]));if(!total)return null;const p=m?100*n(m)/total:0;return{mv:x.ms[k],p:p<1?'<1':Math.round(p)}}
 function learn(o,vi){clear();const my=nav,root=$('main');
  if(vi===undefined&&o.v.length>1){root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back to openings">‹</button><div><h2>${o.n}</h2><small>Choose one of ${o.v.length} variations</small></div></header><div class="vl"></div>`;$('#bk0').onclick=()=>shell('Openings');
   o.v.forEach((v,j)=>{const b=document.createElement('button');b.innerHTML=`<div class="mini"><div></div></div><span class="vt"><b>${v.n}</b><small>${v.m.slice(0,7).map((m,k)=>(k%2?'':k/2+1+'. ')+m).join(' ')}</small><em>Start lesson</em></span><span class="go2" aria-hidden="true">›</span>`;$('.vl').appendChild(b);draw(b.firstChild.firstChild,play(v.m),{flip:v.s==='b'});b.onclick=()=>learn(o,j)});return}
  const V=o.v[vi||0],us=V.s;let base=V.m,w=null,eng;user.last=o.n;save();
- root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back">‹</button><div><h2>${V.n}</h2><small>${o.n}, you play ${us==='w'?'White':'Black'}</small></div></header><div class="seg" id="tabs"></div><div class="chips" id="ls"></div><div class="seg ph" id="ph"></div><div class="coach"><span class="av">♞</span><p id="st" aria-live="polite"></p></div><div id="b"></div><div class="prog"><i id="pr"></i></div><div class="acts"><button id="hn">💡<span>Hint</span></button><button id="rs">↺<span>Restart</span></button><button id="nl" class="go">▶<span>Next</span></button></div>`;
+ root.innerHTML=`<header class="lh"><button id="bk0" aria-label="Back">‹</button><div><h2>${V.n}</h2><small>${o.n}, you play ${us==='w'?'White':'Black'}</small></div></header><div class="seg" id="tabs"></div><div class="chips" id="ls"></div><div class="coach"><span class="av">♞</span><p id="st" aria-live="polite"></p></div><div id="b"></div><div class="prog"><i id="pr"></i></div><div class="acts"><button id="hn">💡<span>Hint</span></button><button id="rs">↺<span>Restart</span></button><button id="nl" class="go">▶<span>Next</span></button></div>`;
  $('#bk0').onclick=()=>o.v.length>1?learn(o):shell('Openings');
  const st=(t,bad)=>{if(my===nav){$('#st').textContent=t;$('.coach').classList.toggle('bad',!!bad)}};
  let g=new Chess(),line=[],start=[],i=0,hint=false,last=null,ctl,ph=0,from=0,end=0,miss=new Set();
@@ -1244,16 +1250,15 @@ function learn(o,vi){clear();const my=nav,root=$('main');
  const step=a=>{last=g.move(line[i++],{sloppy:true});ctl.paint(a?{anim:last}:{});next()};
  const next=()=>{if(my!==nav)return;hint=false;$('#pr').style.width=(end?i/end*100:0)+'%';
   if(i>=end){ctl.paint();if(!end)return;
-   if(ph===3&&miss.size){st('Now redo the moves you missed. Press Next.');return}
+   if(tab&&(ph<3||(ph===3&&miss.size))){const n=ph<3?ph+1:4;st(['','Now the first half, from memory.','Now the second half, from memory.','Now the whole line, from memory.','Now the moves you missed.'][n]);later(()=>phase(n),1600);return}
    st(ph>=3?'You know this line. Press Next for another.':'Well done. Press Next.');if(ph>=3&&tab)$('#ls .on')?.classList.add('done');return}
   if(!asks()){later(()=>step(true),ph===0?550:250);return}
   st(ph===0?`Play ${want().san}`:'Your move, from memory.');ctl.paint()};
  ctl=playable(fresh,{get:s=>g.get(s),turn:()=>g.turn(),moves:a=>g.moves(a),board:()=>g.board(),fen:()=>g.fen()},()=>({flip:us==='b',last,hint:(hint||ph===0)&&i<end&&asks()?want().from:null}),()=>my===nav&&i<end&&asks(),mv=>{const m=want();
   if(mv.from===m.from&&mv.to===m.to)step(!mv.drag);else{miss.add(i);st(`Not quite. Play ${m.san}`,1);hint=true;ctl.paint()}});
- const phase=p=>{timers.forEach(clearTimeout);ph=p;const n=line.length,half=Math.ceil(n/2);from=p===2?half:0;end=p===1?half:n;if(p<4&&p!==0)miss=new Set();g=play(start);i=0;last=null;ctl.reset();[...$('#ph').children].forEach((b,j)=>b.className=j===p?'on':'');ctl.paint();next()};
+ const phase=p=>{timers.forEach(clearTimeout);ph=p;const n=line.length,half=Math.ceil(n/2);from=p===2?half:0;end=p===1?half:n;if(p<4&&p!==0)miss=new Set();g=play(start);i=0;last=null;ctl.reset();ctl.paint();next()};
  const run=(pre,ms)=>{start=pre.slice();line=ms;miss=new Set();phase(0)};
- ['Learn','1st half','2nd half','Full'].forEach((n,p)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>line.length&&phase(p);$('#ph').appendChild(b)});
- $('#nl').onclick=()=>{if(i<end)return;if(ph<3)return phase(ph+1);if(ph===3&&miss.size)return phase(4);if(!tab)return show(1);const n=$('#ls .on')?.nextElementSibling;n?n.click():tab===1?show(2):learn(o)};
+ $('#nl').onclick=()=>{if(i<end)return;if(!tab)return show(1);if(ph<3||(ph===3&&miss.size))return;const n=$('#ls .on')?.nextElementSibling;n?n.click():tab===1?show(2):learn(o)};
  const engineUp=async()=>{if(!eng){const e=spawn();engines.push(e);eng=e.ready.then(ok=>ok?e:null)}return eng};
  let q=Promise.resolve();const ask=(fen,pv)=>{const r=q.then(async()=>{const e=await engineUp();if(!e||my!==nav)throw 0;return runOn(e,fen,16,800,pv)});q=r.catch(()=>{});return r};
  const san=(f,u)=>uciMove(new Chess(f),u)?.san;
@@ -1264,13 +1269,28 @@ function learn(o,vi){clear();const my=nav,root=$('main');
   return out}
  async function extend(h,n){const ms=[];for(let k=0;k<n&&!h.game_over();k++){let s;if(h.turn()!==us&&k<n-1){s=(popOf(h,1)||[])[0]?.[0]}if(!s){const r=await ask(h.fen(),1);s=r[0]&&san(h.fen(),r[0].uci)}if(!s||!h.move(s,{sloppy:true}))break;ms.push(s)}return ms}
  const cache={};
- async function lines(mid){const key=mid?'m':'o';if(cache[key])return cache[key];
-  if(!mid&&NAMED[V.n])return NAMED[V.n].ls;
-  const root0=base.slice(),h=play(root0);
-  if(mid)root0.push(...await extend(h,10));
-  const k=play(root0);if(k.turn()===us)root0.push(...await extend(k,1));
-  const at=play(root0),opp=await replies(at),out=[];
-  for(const r of opp){const c=play(root0);if(!c.move(r,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1} of ${opp.length}…`);out.push({pre:root0,ms:[c.history().pop(),...await extend(c,5)]})}
+ async function lines(mid){const key=mid?'m':'o';if(cache[key])return cache[key];const out=[],bare=m=>m.replace(/[+#]/g,'');
+  const stop=()=>{if(my!==nav)throw 0};
+  if(!mid){
+   /* named lines first (accepted, declined, exchange, advance, pawn block) */
+   for(const x of NAMED[V.n]?.ls||[]){if(x.name!=='Advance'){out.push(x);continue}
+    st('Stockfish is building the Advance line…');const h=play(x.pre.concat(x.ms[0])),ms=[x.ms[0]],e=await engineUp();if(!e)throw 0;
+    while(ms.length<12&&!h.game_over()){const r=await runOn(e,h.fen(),22,1500,1);stop();const m=r[0]&&san(h.fen(),r[0].uci);if(!m||!h.move(m,{sloppy:true}))break;ms.push(m)}
+    out.push({name:x.name,pre:x.pre,ms})}
+   /* opponent moves that interfere while the structure is still being built */
+   const spots=[];for(let j=0;j<base.length;j++){const h=play(base.slice(0,j));if(h.turn()===us)continue;st('Looking for moves that can interrupt your structure…');
+    const taken=out.filter(x=>x.pre.length===j).map(x=>bare(x.ms[0])).concat(bare(base[j]));
+    spots.push({j,alt:(await replies(h)).filter(m=>!taken.includes(bare(m))).slice(0,3)});stop()}
+   const picks=[];for(let k=0;k<3;k++)for(const p of spots)if(p.alt[k]&&out.length+picks.length<8)picks.push({j:p.j,m:p.alt[k]});
+   picks.sort((x,y)=>x.j-y.j);
+   for(const p of picks){const pre=base.slice(0,p.j),h=play(pre);if(!h.move(p.m,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1}…`);out.push({pre,ms:[p.m,...await extend(h,5)]});stop()}
+  }else{
+   /* after the finished structure: lines of 1 to 4 moves each */
+   let done=base.slice();if(done.length<12)done=done.concat(await extend(play(done),14-done.length));
+   if(play(done).turn()===us)done=done.concat(await extend(play(done),1));stop();
+   const opp=await replies(play(done));
+   for(const r of opp){const h=play(done);if(!h.move(r,{sloppy:true}))continue;st(`Stockfish is preparing line ${out.length+1} of ${opp.length}…`);const moves=1+out.length%4;out.push({pre:done,ms:[r,...await extend(h,moves*2-1)]});stop()}
+  }
   if(out.length)cache[key]=out;return out}
  let tab=0;
  const show=async t=>{tab=t;[...$('#tabs').children].forEach((b,j)=>b.className=j===t?'on':'');const ls=$('#ls');ls.innerHTML='';timers.forEach(clearTimeout);line=[];end=0;i=0;start=base.slice();g=play(base);last=null;ctl.reset();ctl.paint();
@@ -1279,7 +1299,7 @@ function learn(o,vi){clear();const my=nav,root=$('main');
    run([],base);return}
   st('Stockfish is preparing the lines…');
   try{const L=await lines(t===2);if(my!==nav||tab!==t)return;if(!L.length)return st('No lines found. Try again.');
-   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}</small>${x.name||'vs '+x.ms[0]}`;b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b)});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
+   L.forEach((x,j)=>{const b=document.createElement('button');b.innerHTML=`<small>Line ${j+1}</small>${x.name||'vs '+x.ms[0]}`;b.onclick=()=>{w=x;[...ls.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');run(x.pre,x.ms)};ls.appendChild(b);const em=document.createElement('em');em.textContent=user.lt?'…':'–%';b.appendChild(em);if(user.lt)share(x,us).then(r=>{em.textContent=r?`${r.p}% play ${r.mv}`:'–%'})});ls.firstChild.click()}catch(e){st('Stockfish could not load. Check your connection.')}};
  ['Structure','Opening','Middlegame'].forEach((n,t)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(t);$('#tabs').appendChild(b)});
  $('#hn').onclick=()=>{hint=true;ctl.paint()};$('#rs').onclick=()=>line.length&&phase(ph);
  show(0)}
@@ -1325,7 +1345,7 @@ textarea{width:100%;background:var(--dp);color:var(--ink);border:2px solid var(-
 h1.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:28px;margin:0 0 6px}.brand i{font-style:normal;width:42px;height:42px;border-radius:11px;background:var(--acc);color:#14200a;display:grid;place-items:center}
 .vl{display:grid;gap:14px;max-width:560px;margin-top:16px}.vl button{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;padding:10px;border-radius:18px;background:linear-gradient(105deg,#2f3641,var(--card));box-shadow:0 4px 0 #111318}.vl .mini{border-radius:8px;overflow:hidden}.vt b{display:block;font-size:17px;font-weight:800;line-height:1.2}.vt small{display:block;color:var(--mut);font-weight:400;font-size:12px;margin:5px 0 8px}.vt em{font-style:normal;font-size:12px;background:var(--acc);color:#14200a;border-radius:20px;padding:3px 10px}.go2{font-size:28px;color:var(--acc);padding-right:4px}
 .oc{position:relative;padding-bottom:10px}.oc span.w{display:block;min-height:24px;line-height:24px;padding-right:30px}.vn{position:absolute;right:8px;bottom:10px;width:24px;height:24px;border-radius:50%;background:#b5e48c;color:#14200a;font-size:13px;font-weight:800;display:grid;place-items:center}
-.seg.ph{grid-template-columns:repeat(4,1fr);margin:0 0 10px}.seg.ph button{font-size:13px}
+.chips em{display:block;font-style:normal;font-size:11px;font-weight:400;opacity:.85}.seg.ph{grid-template-columns:repeat(4,1fr);margin:0 0 10px}.seg.ph button{font-size:13px}
 #lv{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;max-width:520px}#lv button{padding:0;min-height:48px;font-size:17px}#lv button:last-child{grid-column:1/-1}
 #cl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:520px}#cl button{min-height:64px}
 #tm{-webkit-appearance:none;appearance:none;padding:0;border:0;flex:none;cursor:pointer;width:52px;height:30px;border-radius:15px;background:var(--line);position:relative;vertical-align:middle;margin-right:8px}#tm::after{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}#tm:checked{background:var(--acc)}#tm:checked::after{left:25px}

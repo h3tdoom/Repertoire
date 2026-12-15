@@ -85,13 +85,18 @@ bd.onpointerdown=ev=>{if(!ctx||!ctx.can)return;const s=sqAt(ev);if(!s)return;
 bd.onpointermove=mv;
 bd.onpointerup=bd.onpointercancel=ev=>{if(!drag)return;const{s,e}=drag;drag=null;e.classList.remove('drag');const t=sqAt(ev);if(t&&t!=s&&legal(s).includes(t))tryMove(s,t);else put(e,s)};
 /* ---------- Stockfish (lite, single-threaded, from a CDN; works on GitHub Pages) ---------- */
-let W,busy=Promise.resolve();
-const SF='https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.';
-const boot=new Promise((res,rej)=>{let n=0;(function next(){if(n>1)return rej(new Error('Stockfish could not load. Check your connection and reload.'));const dl=n++,js=SF+'js',wasm=SF+'wasm';
- const start=src=>{let w;try{w=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'}))+'#'+encodeURIComponent(wasm))}catch(e){return next()}
-  const to=setTimeout(()=>{w.terminate();next()},25000);w.onerror=()=>{clearTimeout(to);w.terminate();next()};
-  w.onmessage=e=>{if(''+e.data=='uciok'){clearTimeout(to);W=w;res()}};w.postMessage('uci')};
- dl?fetch(js).then(r=>r.text()).then(start).catch(next):start('importScripts("'+js+'")')})()});
+let W,busy=Promise.resolve();const LOG=[];
+const CDN='https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/',UNP='https://unpkg.com/stockfish@19.0.1/bin/',CJ='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
+const SRC=[[CDN+'stockfish-19-lite-single.js',CDN+'stockfish-19-lite-single.wasm'],[CDN+'stockfish-19-lite-single.js',CDN+'stockfish-19-lite-single.wasm','f'],[CDN+'stockfish-19-asm.js'],[CDN+'stockfish-19-asm.js',null,'f'],[UNP+'stockfish-19-lite-single.js',UNP+'stockfish-19-lite-single.wasm','f'],[UNP+'stockfish-19-asm.js',null,'f'],[CJ],[CJ,null,'f']];
+const boot=new Promise((res,rej)=>{let n=0;(function next(){if(n>=SRC.length)return rej(new Error('Stockfish could not load. Opened from '+location.protocol+' | '+[...new Set(LOG)].join(' | ')));
+ const[js,wasm,mode]=SRC[n++];let w,done=false,to;
+ const bad=why=>{if(done)return;done=true;clearTimeout(to);LOG.push(js.split('/').pop()+(mode?' (downloaded)':'')+': '+(why||'failed'));try{w&&w.terminate()}catch(e){}next()};
+ to=setTimeout(()=>bad('no answer after 25 seconds'),25000);
+ const start=src=>{if(done)return;try{w=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'}))+(wasm?'#'+encodeURIComponent(wasm):''))}catch(e){return bad('worker blocked: '+e.message)}
+  w.onerror=e=>{if(e.preventDefault)e.preventDefault();bad(e.message)};
+  w.onmessage=e=>{const s=''+e.data;if(s.startsWith('loadfail'))return bad(s.slice(9));if(!done&&s=='uciok'){done=true;clearTimeout(to);W=w;res()}};w.postMessage('uci')};
+ if(mode)fetch(js).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(start).catch(e=>bad('download failed: '+e.message));
+ else start('self.onerror=function(m){postMessage("loadfail "+m);return true};try{importScripts("'+js+'")}catch(e){postMessage("loadfail "+e.message)}')})()});
 boot.then(()=>st('Stockfish is ready. Pick a creator and press Forge it.'),e=>st(e.message));
 function go(fen,d,n,ms){return busy=busy.then(()=>new Promise(res=>{const r=[],t=fen.split(' ')[1];
  W.onmessage=e=>{const s=''+e.data;

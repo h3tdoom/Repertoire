@@ -85,7 +85,7 @@ bd.onpointerdown=ev=>{if(!ctx||!ctx.can)return;const s=sqAt(ev);if(!s)return;
 bd.onpointermove=mv;
 bd.onpointerup=bd.onpointercancel=ev=>{if(!drag)return;const{s,e}=drag;drag=null;e.classList.remove('drag');const t=sqAt(ev);if(t&&t!=s&&legal(s).includes(t))tryMove(s,t);else put(e,s)};
 /* ---------- Stockfish (lite, single-threaded, from a CDN; works on GitHub Pages) ---------- */
-let W,busy=Promise.resolve();const LOG=[];
+let W,busy=Promise.resolve(),FAST=false;const LOG=[];
 const CDN='https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/',UNP='https://unpkg.com/stockfish@19.0.1/bin/',CJ='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
 const SRC=[[CDN+'stockfish-19-lite-single.js',CDN+'stockfish-19-lite-single.wasm'],[CDN+'stockfish-19-lite-single.js',CDN+'stockfish-19-lite-single.wasm','f'],[CDN+'stockfish-19-asm.js'],[CDN+'stockfish-19-asm.js',null,'f'],[UNP+'stockfish-19-lite-single.js',UNP+'stockfish-19-lite-single.wasm','f'],[UNP+'stockfish-19-asm.js',null,'f'],[CJ],[CJ,null,'f']];
 const boot=new Promise((res,rej)=>{let n=0;(function next(){if(n>=SRC.length)return rej(new Error('Stockfish could not load. Opened from '+location.protocol+' | '+[...new Set(LOG)].join(' | ')));
@@ -119,7 +119,7 @@ function pos(fen,col){const g=new Chess(fen),b=g.board(),back=col=='w'?7:0;let c
  for(const[r,c]of[[3,3],[3,4],[4,3],[4,4]])if(attacked(b,r,c,col))cen+=.12;
  const kc=b[back].findIndex(p=>p&&p.type=='k'&&p.color==col),can=(col=='w'?/[KQ]/:/[kq]/).test(fen.split(' ')[2]);
  return{c:Math.min(1,cen),d:Math.min(1,dev),k:(kc==6||kc==2)?1:can?.5:.1,s:mine?def/mine:1}}
-const rate=(cp,p)=>{const e=Math.max(0,Math.min(1,.5+cp/100));return{t:4*e+6*(.3*p.c+.3*p.d+.25*p.k+.15*p.s),e,...p}};
+const rate=(cp,p,me)=>{const e=Math.max(0,Math.min(1,.85+(cp-(me=='w'?25:-25))/100));return{t:4*e+6*(.3*p.c+.3*p.d+.25*p.k+.15*p.s),e,...p}};
 const mat=(fen,me)=>{let s=0;for(const row of new Chess(fen).board())for(const p of row)if(p)s+=(p.color==me?1:-1)*val[p.type];return s};
 /* ---------- search: beam search guided by Stockfish ---------- */
 async function seed(me){if(me=='w')return[{fen:ST,mv:[],u:0,s:0}];
@@ -128,21 +128,21 @@ async function grow(nodes,me,N,B,K,md,tick){
  const tol={opening:45,system:45,gambit:140,trap:70}[md];
  for(let u=nodes[0].u;u<N;u++){const ch=[];
   for(const nd of nodes){if(stop)throw 0;if(nd.trap){ch.push(nd);continue}
-   const cs=await go(nd.fen,10,md=='gambit'?8:6,300);if(!cs.length)continue;
+   const cs=await go(nd.fen,FAST?7:10,md=='gambit'?8:6,FAST?120:300);if(!cs.length)continue;
    const best=sg(cs[0].cp,me),pr=[];
    for(const c of cs){if(best-sg(c.cp,me)>tol)continue;const g=new Chess(nd.fen),m=mvOf(g,c.u);if(!m)continue;
     if(md=='system'&&nd.u>0&&(m.flags.includes('c')||g.in_check()))continue;
     const pp=pos(g.fen(),me);pr.push({c,s:sg(c.cp,me)/100+Math.random()*.4+pp.c+pp.d+pp.k})}
    pr.sort((a,b)=>b.s-a.s);
    for(const{c}of pr.slice(0,K)){
-    const g=new Chess(nd.fen);mvOf(g,c.u);const f2=g.fen(),r=await go(f2,10,md=='trap'?6:2,250),n2={mv:[...nd.mv,c.u],u:nd.u+1};
+    const g=new Chess(nd.fen);mvOf(g,c.u);const f2=g.fen(),r=await go(f2,FAST?7:10,md=='trap'?6:2,FAST?100:250),n2={mv:[...nd.mv,c.u],u:nd.u+1};
     if(!r.length){n2.fen=f2;n2.cp=sg(c.cp,me);n2.mat=0;n2.s=n2.cp/100;ch.push(n2);continue}
     const a=sg(r[0].cp,me);n2.cp=md=='system'&&r[1]?Math.min(a,sg(r[1].cp,me)):a;
     let tr=null;
     if(md=='trap')for(const x of r.slice(1)){const mm=mvOf(new Chess(f2),x.u),gain=sg(x.cp,me)-a;if(mm&&mm.flags.includes('c')&&gain>=250&&a>=-30){tr={bait:x.u,pv:x.pv.slice(0,7),gain};break}}
     if(tr){n2.trap=tr;n2.fen=f2}else{mvOf(g,r[0].u);n2.fen=g.fen();n2.mv.push(r[0].u)}
     const mt=mat(n2.fen,me);n2.mat=mt;
-    n2.s=rate(n2.cp,pos(n2.fen,me)).t+Math.random()*.3+(tr?tr.gain/100:0)+(md=='gambit'&&mt<=-1&&mt>=-2?1:0);
+    n2.s=rate(n2.cp,pos(n2.fen,me),me).t+Math.random()*.3+(tr?tr.gain/100:0)+(md=='gambit'&&mt<=-1&&mt>=-2?1:0);
     ch.push(n2)}}
   let L=ch.sort((a,b)=>b.s-a.s);
   if(md=='gambit'&&u>=2){const g=L.filter(x=>x.mat<0);if(g.length)L=g}
@@ -183,23 +183,33 @@ $('#fg').onclick=async()=>{
  stop=false;run++;ctx=null;line=null;$('#out').innerHTML='';$('#fg').disabled=true;$('#stop').hidden=false;$('#pr').hidden=false;
  const md=mode,me=side,N={opening:10,system:10,gambit:8,trap:6}[md],bar=$('#pr i');
  const tick=(a,b)=>{st(`Searching your move ${Math.min(a+1,b)} of ${b}…`);bar.style.width=a/b*70+'%'};
- try{tick(0,N);let nodes=await seed(me);nodes=await grow(nodes,me,N,4,3,md,tick);
-  st('Checking every move for flaws and fixing them…');bar.style.width='80%';
-  let top=null;
-  for(const nd of nodes.slice(0,2)){const f=await fixLine(nd,me,md,N);if(md=='trap'&&!f.tr)continue;
-   const fin=await go(f.fen,16,1,900),cp=fin.length?sg(fin[0].cp,me):0,sc=rate(cp,pos(f.fen,me));if(!top||sc.t>top.sc.t)top={f,sc}}
-  if(!top)throw new Error('No sound trap found this time. Press Forge it again.');
-  const{f,sc}=top;
+ try{let top=null,tested=0,passed=0;
+  for(let round=1;round<=6&&!(top&&top.sc.t>=8.5);round++){
+   FAST=true;const cands=[];
+   for(let i=0;i<25;i++){if(stop)throw 0;
+    st(`Round ${round}: building opening ${i+1} of 25 · ${passed} reached the ±0.5 target · best ${top?top.sc.t.toFixed(1):'none yet'}`);bar.style.width=(i/25*60)+'%';
+    try{const nd=(await grow(await seed(me),me,N,1,2,md,()=>{}))[0];tested++;
+     const s5=rate(nd.cp,pos(nd.fen,me),me);if(nd.cp>=50){passed++;cands.push({nd,t:s5.t})}}catch(e){if(stop)throw 0}}
+   FAST=false;cands.sort((a,b)=>b.t-a.t);
+   if(!cands.length){st(`Round ${round}: none reached ±0.5. Making 25 more…`);continue}
+   st(`Round ${round}: checking and fixing the best of ${cands.length} that passed…`);bar.style.width='75%';
+   for(const{nd}of cands.slice(0,3)){
+    const f=await fixLine(nd,me,md,N);if(md=='trap'&&!f.tr)continue;
+    const fin=await go(f.fen,16,1,900),cp=fin.length?sg(fin[0].cp,me):0,sc=rate(cp,pos(f.fen,me),me);
+    if(cp>=50&&(!top||sc.t>top.sc.t))top={f,sc,cp}}}
+  FAST=false;
+  if(!top)throw new Error('Nothing reached the ±0.5 target in '+tested+' tries. Press Forge it to try again.');
+  const{f,sc,cp:ev}=top,hit=sc.t>=8.5,wv=me=='w'?ev:-ev;
   let seq=f.mv.concat(f.tr?f.tr.pv:[]);const g=new Chess(),sans=[];for(const u of seq){const m=mvOf(g,u);if(!m)break;sans.push(m.san)}seq=seq.slice(0,sans.length);
   line={md,me,seq,sans,tr:f.tr,mvLen:f.mv.length};bar.style.width='100%';
   const rows=[['Centre',sc.c],['Development',sc.d],['King safety',sc.k],['Protection',sc.s],['Stockfish eval',sc.e]].map(([n,v])=>`<span>${n}</span><div class="bar"><i style="width:${Math.round(v*100)}%"></i></div>`).join('');
-  $('#out').innerHTML=`<div class="card"><h2>${NAMES[md]} for ${me=='w'?'White':'Black'}</h2><div class="big">${sc.t.toFixed(1)}<span class="mut"> / 10</span></div><div class="m">${rows}</div></div>
+  $('#out').innerHTML=`<div class="card"><h2>${NAMES[md]} for ${me=='w'?'White':'Black'}</h2><div class="big">${sc.t.toFixed(1)}<span class="mut"> / 10</span></div><div class="m">${rows}</div><p class="mut">Stockfish evaluation: ${wv>0?'+':''}${(wv/100).toFixed(1)} (positive is White, negative is Black). ${hit?`Reached 8.5+ after ${tested} openings.`:`Best of ${tested} openings built (${passed} reached the 0.5 target). None scored 8.5.`}</p></div>
   <div class="card"><h2>The line</h2><p>${fmt(sans)}</p>${f.tr&&sans[f.mvLen]?`<p class="mut">The bait: after ${sans[f.mvLen-1]}, ${sans[f.mvLen]} looks tempting but loses about ${(f.tr.gain/100).toFixed(1)} pawns of evaluation.</p>`:''}</div>
   <div class="card"><h2>Flaws found and fixed</h2>${f.flaws.length?'<ul>'+f.flaws.map(x=>`<li>${x}</li>`).join('')+'</ul>':'<p class="mut">Stockfish found no weak moves in the final line.</p>'}</div>
   <div class="row"><button class="go" id="th">Teach me this</button><button id="pl">Play against Stockfish</button></div>`;
   $('#th').onclick=teach;$('#pl').onclick=vs;pvTo(0);st('Done. Use ◀ ▶ to preview, or press Teach me.')}
  catch(e){st(stop?'Stopped.':(e&&e.message)||'Something went wrong. Try again.')}
- $('#fg').disabled=false;$('#stop').hidden=true;$('#pr').hidden=true;bar.style.width='0'};
+ FAST=false;$('#fg').disabled=false;$('#stop').hidden=true;$('#pr').hidden=true;bar.style.width='0'};
 /* ---------- teaching: the coach names each move, you play it ---------- */
 const why=m=>m.flags.includes('k')||m.flags.includes('q')?'castle to tuck the king away':m.piece=='p'&&'cdef'.includes(m.to[0])&&'45'.includes(m.to[1])?'take space in the centre':'nbq'.includes(m.piece)&&m.from[1]==(m.color=='w'?'1':'8')?(m.piece=='q'?'bring the queen out':'develop a piece'):m.flags.includes('c')?'win material':'strengthen the structure';
 function teach(){const tk=++run,me=line.me,seq=line.seq,n=seq.length,tp=line.tr?line.mvLen:1e9;setBoard(me);prev=false;let i=0,wr=0;

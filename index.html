@@ -4,7 +4,7 @@
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}html,body{overflow-x:hidden;overscroll-behavior:none;touch-action:pan-y}
 body{background:#05070d;color:#f3f4f6;font:15px/1.45 Figtree,sans-serif;padding:env(safe-area-inset-top) 0 calc(78px + env(safe-area-inset-bottom))}
 h1{font-size:24px;padding:14px 14px 0;max-width:900px;margin:auto}h2{font-size:17px;margin-bottom:6px}
-nav{position:fixed;bottom:0;left:0;right:0;z-index:20;display:grid;grid-template-columns:repeat(7,1fr);background:#070a12;border-top:1px solid #222a3d;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:20;display:grid;grid-template-columns:repeat(6,1fr);background:#070a12;border-top:1px solid #222a3d;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav button{font-size:10px!important;background:none;border:0;padding:6px 0;font-size:11px;min-width:0}nav img{display:block;width:30px;height:30px;margin:auto}nav .on{background:#161d2e;color:#ffffff}
 button,input,select,textarea{font:600 14px Figtree,sans-serif;color:#f3f4f6;background:#1a2236;border:0;border-radius:10px;padding:10px 12px;max-width:100%}
 input,textarea,select{font-size:16px;font-weight:400;width:100%;margin:4px 0}button{cursor:pointer}
@@ -32,7 +32,7 @@ table{width:100%;font-size:13px;border-collapse:collapse}td{padding:6px 3px;bord
 .tag{position:absolute;z-index:6;background:#fff;color:#05070d;font-weight:700;font-size:11px;border-radius:9px;padding:0 5px;pointer-events:none}
 #reader{position:fixed;inset:0;z-index:30;background:#05070d;overflow:auto;padding:env(safe-area-inset-top) 8px 20px;touch-action:pan-x pan-y}#reader canvas{display:block;width:100%;max-width:800px;margin:auto;background:#fff}#reader .top{position:sticky;top:0;display:flex;gap:6px;padding:8px 0;background:#05070d;align-items:center}#reader input{width:70px}
 </style></head><body>
-<h1>Repertoire</h1><nav></nav><div id="reader" hidden></div>
+<h1>Repertoire</h1><nav></nav>
 <main><div id="page" class="grid"></div>
 <div id="work" hidden><div><div id="coach"></div><div id="board"></div>
 <div class="bar"><button id="first">⏮</button> <button id="prev">◀</button> <button id="next">▶</button> <button id="end">⏭</button> <button id="flip">Flip</button> <button id="eng">SF</button></div>
@@ -79,16 +79,19 @@ document.addEventListener('gesturestart',e=>e.preventDefault());document.addEven
 /* engine */
 const CDN='https://cdn.jsdelivr.net/npm/stockfish@18.0.7/bin/stockfish-18-lite-single';
 let sf,queue=Promise.resolve(),live=false;
-function engine(){if(sf)return sf;const u=URL.createObjectURL(new Blob([`importScripts('${CDN}.js')`],{type:'text/javascript'}));
-sf=new Worker(u+'#'+encodeURIComponent(CDN+'.wasm'));sf.postMessage('uci');return sf}
+async function engine(){if(sf)return sf;const W=CDN+'.wasm',L='stockfish-18-lite-single';
+if((await fetch(L+'.wasm',{method:'HEAD'}).catch(()=>({}))).ok)return sf=new Worker(L+'.js');
+const r=await fetch(CDN+'.js');if(!r.ok)throw Error('engine download failed ('+r.status+')');
+const u=URL.createObjectURL(new Blob([`const F=self.fetch.bind(self);self.fetch=()=>F('${W}');\n`,await r.text()],{type:'text/javascript'}));
+return sf=new Worker(u+'#'+encodeURIComponent(W))}
 function analyse(fen,depth=14,skill=20,time=0){return queue=queue.catch(()=>{}).then(()=>new Promise((ok,no)=>{const g=new Chess(fen);
 if(g.game_over())return ok({cp:g.in_checkmate()?(g.turn()=='w'?-1000:1000):0,pv:[],depth:0});
-const w=engine(),r={cp:0,pv:[],depth:0},sign=g.turn()=='w'?1:-1;const t=setTimeout(()=>fail(),90000);
-const fail=()=>{clearTimeout(t);w.terminate();sf=null;no(Error('Stockfish did not load. Check your connection and open the site from a web server.'))};
+engine().then(w=>{const r={cp:0,pv:[],depth:0},sign=g.turn()=='w'?1:-1;const t=setTimeout(()=>fail(),90000);
+const fail=e=>{clearTimeout(t);w.terminate();sf=null;no(Error('Stockfish didn’t start: '+(e?.message||'no response')))};
 w.onerror=fail;w.onmessage=e=>{const s=String(e.data),m=s.match(/depth (\d+).*score (cp|mate) (-?\d+).* pv (.+)/);
 if(m){r.depth=m[1];r.cp=sign*(m[2]=='cp'?m[3]/100:m[3]>0?100:-100);r.mate=m[2]=='mate'?sign*m[3]:0;r.pv=m[4].split(' ')}
 if(s.startsWith('bestmove')){r.best=s.split(' ')[1];clearTimeout(t);ok(r)}};
-w.postMessage('setoption name Skill Level value '+skill);w.postMessage('position fen '+fen);w.postMessage(time?'go movetime '+time:'go depth '+depth)}))}
+w.postMessage('setoption name Skill Level value '+skill);w.postMessage('position fen '+fen);w.postMessage(time?'go movetime '+time:'go depth '+depth)}).catch(e=>no(Error('Stockfish didn’t start: '+e.message)))}))}
 const san=(fen,pv)=>{const g=new Chess(fen);return pv.slice(0,6).map(u=>g.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]})?.san).join(' ')};
 async function show(){const f=game().fen();$('#engine').textContent='Stockfish is thinking…';try{const r=await analyse(f);if(f==game().fen())$('#engine').textContent=`Stockfish ${r.mate?'mate '+r.mate:(r.cp>0?'+':'')+r.cp.toFixed(2)}, depth ${r.depth}: ${san(f,r.pv)}`}catch(e){$('#engine').textContent=e.message}}
 $('#eng').onclick=()=>{live=!live;$('#eng').classList.toggle('on',live);live?show():$('#engine').textContent=''};
@@ -138,13 +141,13 @@ const moves=t=>{const g=new Chess();return t.split(' ').map(x=>g.move(x))};
 let cache={},timer;
 function openings(){const o={...OP};S.reps.forEach(r=>o['★ '+r.n]=r.m);
 const chips=(k,l)=>l.map(x=>`<button data-f="${k}" data-v="${x}" class="${S[k].includes(x)?'on':''}">${x}</button>`).join(' ');
-$('#side').innerHTML=`<h2>Lichess database</h2><p>Game types</p>${chips('sp',['bullet','blitz','rapid','classical','correspondence'])}<p>Elo</p>${chips('rt',['1000','1200','1400','1600','1800','2000','2200','2500'])}<div id="db"></div><input id="tk" type="password" value="${esc(S.token)}" placeholder="Paste your Lichess token"><small>Create one at lichess.org/account/oauth/token. No permissions needed. It stays in this browser.</small><input id="q" list="ol" placeholder="Search openings"><datalist id="ol">${Object.keys(o).map(n=>`<option value="${esc(n)}">`).join('')}</datalist><button id="keep">Save line to my repertoire</button>`;
+$('#side').innerHTML=`<h2>Lichess database</h2><p>Game types</p>${chips('sp',['bullet','blitz','rapid','classical','correspondence'])}<p>Elo</p>${chips('rt',['1000','1200','1400','1600','1800','2000','2200','2500'])}<input id="tk" type="password" autocomplete="off" value="${esc(S.token)}" placeholder="Paste your Lichess token"><button id="con" class="pri">Connect</button><small class="muted"> Create one at lichess.org/account/oauth/token. No permissions needed.</small><div id="db"></div><input id="q" list="ol" placeholder="Search openings"><datalist id="ol">${Object.keys(o).map(n=>`<option value="${esc(n)}">`).join('')}</datalist><button id="keep">Save line to my repertoire</button>`;
 $('#side').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{const{f,v}=b.dataset,a=S[f];a.includes(v)?a.length>1&&a.splice(a.indexOf(v),1):a.push(v);b.classList.toggle('on',a.includes(v));save();explore()});
 $('#q').onchange=e=>o[e.target.value]&&(load(null,moves(o[e.target.value])),step(99));
 $('#keep').onclick=()=>{if(!ply)return;const m=line.slice(0,ply).map(x=>x.san).join(' ');S.reps.push({n:m,m});log('saved a repertoire line');openings()};
-$('#tk').onchange=e=>{S.token=e.target.value.trim();save();cache={};explore()};explore()}
+$('#con').onclick=$('#tk').onchange=()=>{S.token=$('#tk').value.replace(/^\s*Bearer\s+|\s/gi,'');save();cache={};explore()};explore()}
 function explore(){clearTimeout(timer);timer=setTimeout(async()=>{const box=$('#db');if(!box)return;const f=game().fen(),p=new URLSearchParams({fen:f,speeds:S.sp,ratings:S.rt});
-try{if(!S.token)throw Error('Paste your Lichess token below to load games.');box.textContent='Loading Lichess games…';let d=cache[p];if(!d){const r=await fetch('https://explorer.lichess.org/lichess?'+p,{headers:{Authorization:'Bearer '+S.token}});if(!r.ok)throw Error(r.status==401?'Lichess rejected that token.':'Lichess error '+r.status+'. Try again shortly.');d=cache[p]=await r.json()}
+try{if(!S.token)throw Error('Paste your Lichess token below to load games.');box.textContent='Loading Lichess games…';let d=cache[p];if(!d){const get=host=>fetch(host+'/lichess?'+p,{headers:{Authorization:'Bearer '+S.token}});const r=await get('https://explorer.lichess.org').catch(()=>get('https://explorer.lichess.ovh')).catch(()=>{throw Error('Couldn’t reach Lichess. Check your connection or ad blocker, then tap Connect.')});if(!r.ok)throw Error(r.status==401?'Lichess rejected that token.':'Lichess error '+r.status+'. Try again shortly.');d=cache[p]=await r.json()}
 if(f!=game().fen())return;const n=x=>x.white+x.draws+x.black,pct=(a,x)=>Math.round(100*a/(n(x)||1));
 box.innerHTML=`<p>${esc(d.opening?.name||'')} ${n(d).toLocaleString()} games</p><table><tr><th>Move<th>Games<th>Share<th>White<th>Draw<th>Black</tr>${d.moves.map(m=>`<tr data-s="${esc(m.san)}"><td>${esc(m.san)}<td>${n(m).toLocaleString()}<td>${pct(n(m),d)}%<td>${pct(m.white,m)}%<td>${pct(m.draws,m)}%<td>${pct(m.black,m)}%</tr>`).join('')}</table>`;
 box.querySelectorAll('[data-s]').forEach(t=>t.onclick=()=>{const m=new Chess(f).move(t.dataset.s,{sloppy:true});if(m)tryMove(m.from,m.to)})}catch(e){box.textContent=e.message}},300)}
@@ -204,29 +207,12 @@ function dashboard(){let n=0,d=new Date();if(!S.days[today()])d.setDate(d.getDat
 const t=Math.min(5,S.days[today()]||0),st=(v,l)=>`<div class="card"><b>${v}</b><span class="muted">${l}</span></div>`,row=(a,b,go)=>`<div class="row"><span>${a}<br><span class="muted">${b}</span></span><button data-go="${go}">Open</button></div>`;
 $('#page').innerHTML=`<div class="card hero"><span class="muted">Training rating</span><b>${S.rating}</b><p>${t} of 5 puzzles solved today</p><div class="prog"><i style="width:${t*20}%"></i></div><button class="pri" data-go="Puzzles">Solve puzzles</button></div>
 <div class="stats">${st(n,'Day streak')}${st(S.done,'Solved first try')}${st(S.tries?Math.round(100*S.done/S.tries)+'%':'–','Accuracy')}</div>
-<div class="card wide"><h2>Train</h2>${row('Courses',CO.map(c=>c[0]).join(', '),'Courses')}${row('Database',S.reps.length+' saved lines','Database')}${row('Play Stockfish 18','Four strengths','Play')}${row('Game analysis','Review a PGN','Analysis')}${row('Library',S.books.length+' books','Books')}</div>
+<div class="card wide"><h2>Train</h2>${row('Courses',CO.map(c=>c[0]).join(', '),'Courses')}${row('Database',S.reps.length+' saved lines','Database')}${row('Play Stockfish 18','Four strengths','Play')}${row('Game analysis','Review a PGN','Analysis')}</div>
 <div class="card wide"><h2>Recent activity</h2><p class="muted">${S.log.map(esc).join('<br>')||'Solve a puzzle to start your history.'}</p></div>`}
-/* reader */
-const FUND={id:'cf',t:'Chess Fundamentals',a:'José Raúl Capablanca',c:'Fundamentals, beginner to intermediate',d:'First published in 1921: mates, endgames, openings and model games.'};
-if(!S.books.some(b=>b.id=='cf'))S.books.unshift({...FUND});
-let pdf,pg=1;
-async function reader(){const R=$('#reader');R.hidden=false;pg=+S.books.find(b=>b.id=='cf').page||1;
-R.innerHTML='<div class="top"><button id="rx">Close</button><button id="rp">◀</button><input id="rn" type="number"><span id="rt"></span><button id="rf">▶</button></div><p id="rm">Opening book…</p><input id="file" type="file" accept="application/pdf" hidden><canvas id="cv"></canvas>';
-$('#rx').onclick=()=>R.hidden=true;
-let busy=false;const show=async n=>{if(!pdf||busy)return;busy=true;pg=Math.max(1,Math.min(pdf.numPages,n||1));const p=await pdf.getPage(pg),v=p.getViewport({scale:2}),c=$('#cv');c.width=v.width;c.height=v.height;await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;$('#rn').value=pg;$('#rt').textContent='/ '+pdf.numPages;$('#rm').textContent='';S.books.find(b=>b.id=='cf').page=pg;save();R.scrollTop=0;busy=false};
-$('#rp').onclick=()=>show(pg-1);$('#rf').onclick=()=>show(pg+1);$('#rn').onchange=e=>show(+e.target.value);
-const open=async src=>{pdf=await pdfjsLib.getDocument({...src,isEvalSupported:false}).promise;show(pg)};
-try{if(!window.pdfjsLib){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}}catch(e){return $('#rm').textContent='The reader didn’t load. Check your connection.'}
-if(pdf)return show(pg);
-for(const url of ['Chess_Fundamentals.pdf','Chess%20Fundamentals.pdf','Chess_Fundamentals_.pdf'])try{await open({url});return}catch(e){}
-$('#rm').textContent='The book file isn’t on the site yet. Upload Chess_Fundamentals.pdf next to index.html, or choose it here:';$('#file').hidden=false;$('#file').onchange=async e=>{await open({data:await e.target.files[0].arrayBuffer()});$('#file').hidden=true}}
-function books(q=''){$('#page').innerHTML=`<div class="card"><h2>Add a book</h2><input id="bt" placeholder="Title"><input id="ba" placeholder="Author"><input id="bc" placeholder="Category and level"><textarea id="bd" placeholder="Description"></textarea><input id="bu" placeholder="Cover image link"><button id="add">Add book</button><input id="bq" placeholder="Search library" value="${esc(q)}"></div>`+S.books.map((b,i)=>[b,i]).filter(([b])=>(b.t+b.a+b.c).toLowerCase().includes(q.toLowerCase())).map(([b,i])=>`<div class="card">${b.u?`<img src="${esc(b.u)}" alt="" style="max-width:100%;max-height:160px">`:''}<h2>${esc(b.t)}</h2>${b.id=='cf'?'<p><button class="pri" data-read>Read book</button></p>':''}<p>${esc(b.a)}<br>${esc(b.c)}<br>${esc(b.d)}</p>Progress %<input type="number" min="0" max="100" data-i="${i}" data-k="p" value="${b.p||0}"><textarea data-i="${i}" data-k="n" placeholder="Notes and bookmarks">${esc(b.n||'')}</textarea></div>`).join('');
-$('#add').onclick=()=>{if(!$('#bt').value)return;S.books.push({t:$('#bt').value,a:$('#ba').value,c:$('#bc').value,d:$('#bd').value,u:$('#bu').value});save();books()};
-$('#bq').onchange=e=>books(e.target.value);$('#page').querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{S.books[x.dataset.i][x.dataset.k]=x.value;save()})}
-function go(t){edit=null;B.querySelectorAll('.tag').forEach(e=>e.remove());$('#reader').hidden=true;clearTimeout(timerC);$('#coach').textContent='';tab=t;onMove=null;flip=false;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));
-const flat=['Dashboard','Books','Courses'].includes(t);$('#page').hidden=!flat;$('#work').hidden=flat;scrollTo(0,0);
-if(flat)({Dashboard:dashboard,Books:books,Courses:courses})[t]();else if(t=='Puzzles')puzzle();else{$('#side').innerHTML='';load();({Database:openings,Play:play,Analysis:analysis})[t]()}}
-[['Dashboard','Home','M3 11l9-8 9 8M5 10v10h14V10'],['Puzzles','Puzzles','M4 4h6a2 2 0 1 1 4 0h6v6a2 2 0 1 0 0 4v6H4z'],['Database','Database','M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0'],['Play','Play','M7 4l13 8-13 8z'],['Courses','Courses','M2 9l10-5 10 5-10 5zM6 11v6c4 3 8 3 12 0v-6'],['Books','Books','M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zM12 6v15'],['Analysis','Analysis','M4 20V11M10 20V4M16 20v-7M22 20H2']].forEach(([t,l,p])=>{const b=document.createElement('button');b.dataset.t=t;b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${p}"/></svg>${l}`;b.onclick=()=>go(t);$('nav').append(b)});
-$('#page').onclick=e=>{if(e.target.closest('[data-read]'))return reader();const g=e.target.closest('[data-go]'),c=e.target.closest('[data-c]');if(g)go(g.dataset.go);else if(c)lesson(+c.dataset.c)};
+function go(t){edit=null;B.querySelectorAll('.tag').forEach(e=>e.remove());clearTimeout(timerC);$('#coach').textContent='';tab=t;onMove=null;flip=false;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));
+const flat=['Dashboard','Courses'].includes(t);$('#page').hidden=!flat;$('#work').hidden=flat;scrollTo(0,0);
+if(flat)({Dashboard:dashboard,Courses:courses})[t]();else if(t=='Puzzles')puzzle();else{$('#side').innerHTML='';load();({Database:openings,Play:play,Analysis:analysis})[t]()}}
+[['Dashboard','Home','M3 11l9-8 9 8M5 10v10h14V10'],['Puzzles','Puzzles','M4 4h6a2 2 0 1 1 4 0h6v6a2 2 0 1 0 0 4v6H4z'],['Database','Database','M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0'],['Play','Play','M7 4l13 8-13 8z'],['Courses','Courses','M2 9l10-5 10 5-10 5zM6 11v6c4 3 8 3 12 0v-6'],['Analysis','Analysis','M4 20V11M10 20V4M16 20v-7M22 20H2']].forEach(([t,l,p])=>{const b=document.createElement('button');b.dataset.t=t;b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${p}"/></svg>${l}`;b.onclick=()=>go(t);$('nav').append(b)});
+$('#page').onclick=e=>{const g=e.target.closest('[data-go]'),c=e.target.closest('[data-c]');if(g)go(g.dataset.go);else if(c)lesson(+c.dataset.c)};
 $('#page').onkeydown=e=>{if(e.key=='Enter'&&e.target.dataset.c)lesson(+e.target.dataset.c)};go('Dashboard');
 </script></body></html>
